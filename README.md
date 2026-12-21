@@ -21,15 +21,9 @@
   - [实验观察](#sim-obs)
   - [快速开始](#sim-quick)
 - [真机复现(SmolVLA 全链路)](#real)
-  - [1. 软件环境](#real-1)
-  - [2. 舵机标定](#real-2)
-  - [3. 遥操作](#real-3)
-  - [4. 数据采集](#real-4)
-  - [5. 数据格式(LeRobotDataset v3.0)](#real-5)
-  - [6. 数据可视化](#real-6)
-  - [7. Hugging Face 上传 / 下载](#real-7)
-  - [8. 训练监控](#real-8)
-  - [9. SmolVLA 训练与真机推理](#real-9)
+  - [1. 环境与标定](#real-1)
+  - [2. 数据采集与格式](#real-2)
+  - [3. 训练与真机推理](#real-3)
 - [改进思路](#improve)
 - [项目结构](#structure)
 - [参考](#refs)
@@ -159,7 +153,9 @@ lerobot-train --config_path smolvla_so101/configs/smolvla_dagger_train.yaml
 
 <a id="real-1"></a>
 
-### 1. 软件环境
+### 1. 环境与标定
+
+**软件环境**
 
 ```bash
 conda create -y -n lerobot python=3.12
@@ -180,9 +176,7 @@ print('Lerobot version:', lerobot.__version__)
 "
 ```
 
-<a id="real-2"></a>
-
-### 2. 舵机标定
+**舵机标定**
 
 ```bash
 ls /dev/ttyACM*
@@ -198,9 +192,7 @@ lerobot-calibrate \
     --robot.id=g_follower_arm
 ```
 
-<a id="real-3"></a>
-
-### 3. 遥操作
+**遥操作**
 
 ```bash
 lerobot-teleoperate \
@@ -212,9 +204,11 @@ lerobot-teleoperate \
   --teleop.id=g_leader_arm
 ```
 
-<a id="real-4"></a>
+<a id="real-2"></a>
 
-### 4. 数据采集
+### 2. 数据采集与格式
+
+**数据采集**
 
 采集质量参考:[what makes a good dataset](https://huggingface.co/blog/lerobot-datasets#what-makes-a-good-dataset)(复位位姿一致、背景干净、成功轨迹覆盖完整)。
 
@@ -245,24 +239,18 @@ lerobot-record \
 
 (动图;完整视频:[data_collection.mp4](media/data_collection.mp4))
 
-<a id="real-5"></a>
-
-### 5. 数据格式(LeRobotDataset v3.0)
+**数据格式(LeRobotDataset v3.0)**
 
 - **`data/`** — 数值:每帧一行 parquet(action、observation.state、时间戳、各种 index)
 - **`videos/`** — 图像:每个相机一个子目录,帧编进 mp4(av1/yuv420p/30fps)
 - **`meta/`** — 描述:`info.json`(身份信息)、`stats.json`(统计)、`tasks.parquet`(任务)、`episodes/`(每集元数据)
 
-<a id="real-6"></a>
-
-### 6. 数据可视化
+**数据可视化**
 
 - https://huggingface.co/spaces/lerobot/visualize_dataset
 - http://io-ai.tech/lerobot
 
-<a id="real-7"></a>
-
-### 7. Hugging Face 上传 / 下载
+**Hugging Face 上传 / 下载**
 
 ```bash
 pip install huggingface_hub
@@ -271,18 +259,18 @@ hf upload niuwengang123/lerobot_dataset_put_toy ./data/ --repo-type=dataset
 hf download --repo-type dataset niuwengang123/lerobot_dataset_put_toy --local-dir ./data
 ```
 
-<a id="real-8"></a>
+<a id="real-3"></a>
 
-### 8. 训练监控
+### 3. 训练与真机推理
+
+**训练监控**
 
 ```bash
 pip install wandb && wandb login   # 交互式登录,勿硬编码 API key
 pip install nvitop                 # 盯显存 / 利用率
 ```
 
-<a id="real-9"></a>
-
-### 9. SmolVLA 训练与真机推理
+**SmolVLA 训练与真机推理**
 
 **训练(全量):**
 
