@@ -363,8 +363,9 @@ lerobot-rollout \
 1. **失败分层 DAGGER 扩充**:按失败模式分层采集与重标注,继续扩大恢复标签的覆盖。
 2. **受控在线 RL**:冻结 VLA 加受限 residual SAC,或受控 stochastic-flow
    advantage-weighted / ART 更新。
-3. **前沿离线路线对照**:π1 的优势条件化、ACT-2 的恢复循环,可作为多任务与组合泛化的
-   对照基线。
+3. **域随机化 sim2real**:把 mujoco/so101_sim2real 的 randomization 组件接进采集管线,
+   缩小 sim2real 差距,支撑仿真策略迁移到真机。
+4. **多任务扩展**:canonical 指令 + 多任务混合训练,提升指令跟随与组合泛化。
 
 <a id="structure"></a>
 
