@@ -1,6 +1,6 @@
 # SO-101 SmolVLA
 
-**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ servo-realistic 仿真数字孪生闭环 → DAGGER 改进迭代(成功率 65% → 96.7%)。**
+**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic 仿真数字孪生闭环(数据采集 → 模型训练 → 模型推理 → 效果评估)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ DAGGER 改进迭代(成功率 65% → 96.7%)。**
 
 <div align="center">
 
@@ -10,9 +10,80 @@
 
 </div>
 
+## 仿真数字孪生
+
+### 🏡 简介
+
+本项目在 **servo-realistic 的 MuJoCo 数字孪生**中完成 SmolVLA 的完整闭环:
+
+- **仿真真实度**:Feetech STS3215 舵机模型 —— 命令 10 ms 延迟、4096 tick 位置量化、±1 tick 死区、
+  0.5° 齿轮间隙、堵转饱和、反电动势;控制 50 Hz、物理 2 ms。策略在仿真中的行为与真机同分布。
+- **模型**:[lerobot/smolvla_base](https://huggingface.co/lerobot/smolvla_base)
+  (SmolVLM2-500M 骨干 + π0 式流匹配 action expert),450M 参数,冻结视觉编码器、
+  训练 VLM 文本骨干与流匹配动作专家(动作专家 ~106M),单张 RTX 3090 24GB 可训。
+- **结果**:SFT 65% → **DAGGER 96.7%**,与脚本专家 98% 持平;在线 RL 尝试已归档(未超基线)。
+
+### 🧠 方法
+
+```mermaid
+flowchart LR
+    subgraph 数据
+        A[脚本专家策略<br/>IK + min-jerk] -->|155 集成功演示*| B[LeRobot v3 数据集]
+    end
+    subgraph 训练
+        B --> C[SFT 微调<br/>lerobot-train 20k 步]
+        C --> D[65% 策略]
+        D -->|on-policy rollout| E[DAGGER<br/>专家 IK 状态条件化重标注]
+        E -->|300 集成败全保留| F[合并重训 15k 步]
+    end
+    subgraph 推理
+        F --> G[96.7% 策略<br/>50 步流匹配块推理]
+    end
+    subgraph 评估
+        G --> H[60 集固定种子评估<br/>Wilson 区间 + 录像]
+    end
+```
+
+**DAGGER(核心提分手段)**:模型自己 rollout,专家(确定性脚本策略)对模型的**每一个实测状态**
+用 IK 重解到下一名义路径点,把"走偏后如何恢复"的标签喂回训练——对标 ACT-2 的恢复循环,
+把"从未抓起"的分布偏移失败模式从 86% 打到 0。
+
+模型架构与流匹配细节见 [source/model/smolvla/README.md](source/model/smolvla/README.md)。
+
+### ⚡ 快速开始
+
+```bash
+# 环境:conda env so101_sim 已包含 lerobot 0.7.1 + mujoco 4.1 + torch 2.11(cu128)
+source /home/root123/software/miniforge3/etc/profile.d/conda.sh && conda activate so101_sim
+cd source
+
+# 0. 数据(推理与训练均需,确定性可再生成;首次运行先执行第 2 步采集)
+#    第 1 步推理依赖 data/so101-pickplace-sim 提供 feature 元信息
+
+# 1. 推理演示(最终 DAGGER 策略,60 集评估 + 5 条录像)
+python -m smolvla_so101.rollout \
+  --checkpoint ../checkpoint/dagger-96pct-final \
+  --episodes 60 --record-videos 5 --tag demo
+
+# 2. 数据采集(脚本策略演示 → LeRobot v3,~8 分钟)
+python -m smolvla_so101.record --episodes 160 --workers 8 --seed 0
+
+# 3. 训练 SFT
+lerobot-train --config_path smolvla_so101/configs/smolvla_train.yaml
+
+# 4. DAGGER 采集 + 合并 + 重训
+python -m smolvla_so101.dagger --episodes 300 --workers 2 --seed 0
+lerobot-edit-dataset --new_repo_id so101-pickplace-sim-dagger \
+  --new_root ../data/so101-pickplace-sim-dagger \
+  --operation.type merge \
+  --operation.repo_ids "['so101-pickplace-sim', 'so101-pickplace-dagger']" \
+  --operation.roots "['../data/so101-pickplace-sim', '../data/so101-pickplace-dagger']"
+lerobot-train --config_path smolvla_so101/configs/smolvla_dagger_train.yaml
+```
+
 ## 真机复现(SmolVLA 全链路)
 
-先在真机上把 SmolVLA 的全链路跑通:SO-101 leader + follower 双臂(Feetech STS3215 舵机)、
+同一套 SmolVLA 管线,也在真机上完整跑通了全链路:SO-101 leader + follower 双臂(Feetech STS3215 舵机)、
 腕部 + 顶部双路 USB 相机(640×480 @ 30fps)、40 集遥操作数据(`niuwengang123/lerobot_dataset_put_toy`),
 任务为 **"Put the toy on the plate"**(把玩具放到盘子上)。
 
@@ -192,82 +263,12 @@ lerobot-rollout \
 
 (动图;完整视频:[smolvla_infer.mp4](media/smolvla_infer.mp4))
 
-> 真机上的每一步迭代都受物理世界约束(复位、标定、采集、训练、上机验证一轮要数天),
-> 且失败代价高。为了快速、可控地迭代算法,把同一套 SmolVLA 管线搬进
-> servo-realistic 的 MuJoCo 数字孪生。
-
-## 仿真数字孪生
-
-### 🏡 简介
-
-本项目在 **servo-realistic 的 MuJoCo 数字孪生**中完成 SmolVLA 的完整闭环:
-
-- **仿真真实度**:Feetech STS3215 舵机模型 —— 命令 10 ms 延迟、4096 tick 位置量化、±1 tick 死区、
-  0.5° 齿轮间隙、堵转饱和、反电动势;控制 50 Hz、物理 2 ms。策略在仿真中的行为与真机同分布。
-- **模型**:[lerobot/smolvla_base](https://huggingface.co/lerobot/smolvla_base)
-  (SmolVLM2-500M 骨干 + π0 式流匹配 action expert),450M 参数,冻结视觉编码器、
-  训练 VLM 文本骨干与流匹配动作专家(动作专家 ~106M),单张 RTX 3090 24GB 可训。
-- **结果**:SFT 65% → **DAGGER 96.7%**,与脚本专家 98% 持平;在线 RL 尝试已归档(未超基线)。
-
-### 🧠 方法
-
-```mermaid
-flowchart LR
-    subgraph 数据
-        A[脚本专家策略<br/>IK + min-jerk] -->|155 集成功演示*| B[LeRobot v3 数据集]
-    end
-    subgraph 训练
-        B --> C[SFT 微调<br/>lerobot-train 20k 步]
-        C --> D[65% 策略]
-        D -->|on-policy rollout| E[DAGGER<br/>专家 IK 状态条件化重标注]
-        E -->|300 集成败全保留| F[合并重训 15k 步]
-    end
-    subgraph 推理
-        F --> G[96.7% 策略<br/>50 步流匹配块推理]
-    end
-    subgraph 评估
-        G --> H[60 集固定种子评估<br/>Wilson 区间 + 录像]
-    end
-```
-
-**DAGGER(核心提分手段)**:模型自己 rollout,专家(确定性脚本策略)对模型的**每一个实测状态**
-用 IK 重解到下一名义路径点,把"走偏后如何恢复"的标签喂回训练——对标 ACT-2 的恢复循环,
-把"从未抓起"的分布偏移失败模式从 86% 打到 0。
-
-模型架构与流匹配细节见 [source/model/smolvla/README.md](source/model/smolvla/README.md)。
-
-### ⚡ 快速开始
-
-```bash
-# 环境:conda env so101_sim 已包含 lerobot 0.7.1 + mujoco 4.1 + torch 2.11(cu128)
-source /home/root123/software/miniforge3/etc/profile.d/conda.sh && conda activate so101_sim
-cd source
-
-# 0. 数据(推理与训练均需,确定性可再生成;首次运行先执行第 2 步采集)
-#    第 1 步推理依赖 data/so101-pickplace-sim 提供 feature 元信息
-
-# 1. 推理演示(最终 DAGGER 策略,60 集评估 + 5 条录像)
-python -m smolvla_so101.rollout \
-  --checkpoint ../checkpoint/dagger-96pct-final \
-  --episodes 60 --record-videos 5 --tag demo
-
-# 2. 数据采集(脚本策略演示 → LeRobot v3,~8 分钟)
-python -m smolvla_so101.record --episodes 160 --workers 8 --seed 0
-
-# 3. 训练 SFT
-lerobot-train --config_path smolvla_so101/configs/smolvla_train.yaml
-
-# 4. DAGGER 采集 + 合并 + 重训
-python -m smolvla_so101.dagger --episodes 300 --workers 2 --seed 0
-lerobot-edit-dataset --new_repo_id so101-pickplace-sim-dagger \
-  --new_root ../data/so101-pickplace-sim-dagger \
-  --operation.type merge \
-  --operation.repo_ids "['so101-pickplace-sim', 'so101-pickplace-dagger']" \
-  --operation.roots "['../data/so101-pickplace-sim', '../data/so101-pickplace-dagger']"
-lerobot-train --config_path smolvla_so101/configs/smolvla_dagger_train.yaml
-```
+> 真机与仿真共用同一套 SmolVLA 管线与 LeRobot 数据格式;算法层面的改进在数字孪生的快速、
+> 可控闭环里完成——见下一章。
 
 ## 改进与结果
+
+改进迭代在数字孪生里进行:SFT 只到 65%,DAGGER 把"走偏后如何恢复"的标签喂回训练,拉到 96.7%。
 
 ### 🏆 结果
 
