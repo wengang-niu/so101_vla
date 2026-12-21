@@ -25,24 +25,9 @@
 
 ### 🧠 方法
 
-```mermaid
-flowchart LR
-    subgraph 数据
-        A[脚本专家策略<br/>IK + min-jerk] -->|155 集成功演示*| B[LeRobot v3 数据集]
-    end
-    subgraph 训练
-        B --> C[SFT 微调<br/>lerobot-train 20k 步]
-        C --> D[65% 策略]
-        D -->|on-policy rollout| E[DAGGER<br/>专家 IK 状态条件化重标注]
-        E -->|300 集成败全保留| F[合并重训 15k 步]
-    end
-    subgraph 推理
-        F --> G[96.7% 策略<br/>50 步流匹配块推理]
-    end
-    subgraph 评估
-        G --> H[60 集固定种子评估<br/>Wilson 区间 + 录像]
-    end
-```
+<p align="center">
+  <img src="docs/assets/method_pipeline.png" alt="方法管线:数据采集 → 训练(SFT/DAGGER) → 推理 → 评估" width="96%">
+</p>
 
 **DAGGER(核心提分手段)**:模型自己 rollout,专家(确定性脚本策略)对模型的**每一个实测状态**
 用 IK 重解到下一名义路径点,把"走偏后如何恢复"的标签喂回训练——对标 ACT-2 的恢复循环,
