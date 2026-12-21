@@ -10,7 +10,39 @@
 
 </div>
 
+<a id="toc"></a>
+
+## 目录
+
+- [仿真数字孪生](#sim)
+  - [简介](#sim-intro)
+  - [方法](#sim-method)
+  - [结果](#sim-results)
+  - [实验观察](#sim-obs)
+  - [快速开始](#sim-quick)
+- [真机复现(SmolVLA 全链路)](#real)
+  - [1. 软件环境](#real-1)
+  - [2. 舵机标定](#real-2)
+  - [3. 遥操作](#real-3)
+  - [4. 数据采集](#real-4)
+  - [5. 数据格式(LeRobotDataset v3.0)](#real-5)
+  - [6. 数据可视化](#real-6)
+  - [7. Hugging Face 上传 / 下载](#real-7)
+  - [8. 训练监控](#real-8)
+  - [9. SmolVLA 训练与真机推理](#real-9)
+- [改进思路](#improve)
+  - [在线 RL 的探索与负结果](#improve-rl)
+  - [前沿对照的借鉴点](#improve-frontier)
+  - [若重试 RL 的优先顺序(未验证)](#improve-next)
+- [项目结构](#structure)
+- [参考](#refs)
+- [许可](#license)
+
+<a id="sim"></a>
+
 ## 仿真数字孪生
+
+<a id="sim-intro"></a>
 
 ### 🏡 简介
 
@@ -23,6 +55,8 @@
   训练 VLM 文本骨干与流匹配动作专家(动作专家 ~106M),单张 RTX 3090 24GB 可训。
 - **结果**:SFT 65% → **DAGGER 96.7%**,与脚本专家 98% 持平;在线 RL 尝试已归档(未超基线)。
 
+<a id="sim-method"></a>
+
 ### 🧠 方法
 
 <p align="center">
@@ -34,6 +68,8 @@
 把"从未抓起"的分布偏移失败模式从 86% 打到 0。
 
 模型架构与流匹配细节见 [source/model/smolvla/README.md](source/model/smolvla/README.md)。
+
+<a id="sim-results"></a>
 
 ### 🏆 结果
 
@@ -50,6 +86,8 @@
 > \* 历史训练使用 155 集(60,605 帧);当前磁盘的确定性重生成数据集为 150 集(150/155 通过成功率过滤),
 > 差异不影响 96.7% 交付(推理仅用其 feature 元信息)。DAGGER 中间数据集(重标注 300 集、合并 455 集)
 > 可由 dagger.py + lerobot-edit-dataset 确定性再生成,仓库只保留最终检查点。
+
+<a id="sim-obs"></a>
 
 ### 📊 实验观察
 
@@ -80,6 +118,8 @@
 | 脚本专家(98%) | 零样本 base(0%) | SFT(65%) | DAGGER(96.7%) |
 |---|---|---|---|
 | ![专家策略](docs/assets/scripted_expert_demo.gif) | ![零样本失败](docs/assets/demo_zeroshot_fail.gif) | ![SFT 失败案例](docs/assets/demo_sft_fail.gif) | ![DAGGER 成功](docs/assets/demo_success_thirdperson_2.gif) |
+
+<a id="sim-quick"></a>
 
 ### ⚡ 快速开始
 
@@ -112,11 +152,15 @@ lerobot-edit-dataset --new_repo_id so101-pickplace-sim-dagger \
 lerobot-train --config_path smolvla_so101/configs/smolvla_dagger_train.yaml
 ```
 
+<a id="real"></a>
+
 ## 真机复现(SmolVLA 全链路)
 
 同一套 SmolVLA 管线,也在真机上完整跑通了全链路:SO-101 leader + follower 双臂(Feetech STS3215 舵机)、
 腕部 + 顶部双路 USB 相机(640×480 @ 30fps)、40 集遥操作数据(`niuwengang123/lerobot_dataset_put_toy`),
 任务为 **"Put the toy on the plate"**(把玩具放到盘子上)。
+
+<a id="real-1"></a>
 
 ### 1. 软件环境
 
@@ -139,6 +183,8 @@ print('Lerobot version:', lerobot.__version__)
 "
 ```
 
+<a id="real-2"></a>
+
 ### 2. 舵机标定
 
 ```bash
@@ -155,6 +201,8 @@ lerobot-calibrate \
     --robot.id=g_follower_arm
 ```
 
+<a id="real-3"></a>
+
 ### 3. 遥操作
 
 ```bash
@@ -166,6 +214,8 @@ lerobot-teleoperate \
   --teleop.port=/dev/ttyACM0 \
   --teleop.id=g_leader_arm
 ```
+
+<a id="real-4"></a>
 
 ### 4. 数据采集
 
@@ -198,16 +248,22 @@ lerobot-record \
 
 (动图;完整视频:[data_collection.mp4](media/data_collection.mp4))
 
+<a id="real-5"></a>
+
 ### 5. 数据格式(LeRobotDataset v3.0)
 
 - **`data/`** — 数值:每帧一行 parquet(action、observation.state、时间戳、各种 index)
 - **`videos/`** — 图像:每个相机一个子目录,帧编进 mp4(av1/yuv420p/30fps)
 - **`meta/`** — 描述:`info.json`(身份信息)、`stats.json`(统计)、`tasks.parquet`(任务)、`episodes/`(每集元数据)
 
+<a id="real-6"></a>
+
 ### 6. 数据可视化
 
 - https://huggingface.co/spaces/lerobot/visualize_dataset
 - http://io-ai.tech/lerobot
+
+<a id="real-7"></a>
 
 ### 7. Hugging Face 上传 / 下载
 
@@ -218,12 +274,16 @@ hf upload niuwengang123/lerobot_dataset_put_toy ./data/ --repo-type=dataset
 hf download --repo-type dataset niuwengang123/lerobot_dataset_put_toy --local-dir ./data
 ```
 
+<a id="real-8"></a>
+
 ### 8. 训练监控
 
 ```bash
 pip install wandb && wandb login   # 交互式登录,勿硬编码 API key
 pip install nvitop                 # 盯显存 / 利用率
 ```
+
+<a id="real-9"></a>
 
 ### 9. SmolVLA 训练与真机推理
 
@@ -297,10 +357,14 @@ lerobot-rollout \
 > 真机与仿真共用同一套 SmolVLA 管线与 LeRobot 数据格式。算法层面的改进思路——
 > 在线 RL 的探索、前沿做法的对照——见下一章。
 
+<a id="improve"></a>
+
 ## 改进思路
 
 DAGGER(恢复循环)是第一步改进:SFT 65% → 96.7%(见仿真章)。在此基础上继续探索了在线 RL,
 并对前沿做法做了对照调研——把"还能怎么改"想清楚。
+
+<a id="improve-rl"></a>
 
 ### 在线 RL 的探索与负结果
 
@@ -311,6 +375,8 @@ PPO 多轮)均未超过 SFT/DAGGER 基线(GRPO 从 65% 坍缩至 0%;PPO 从 96.7
 (ACT-2 恢复循环、π1 离线优势条件化)本身也绕开了在线 RL 微调这条路。
 完整实验、六个 bug 诊断与三仓库代码对照:[docs/rl-experiments.md](docs/rl-experiments.md)。
 
+<a id="improve-frontier"></a>
+
 ### 前沿对照的借鉴点
 
 - **SimpleVLA-RL**:GRPO/PPO 作用于离散 action-token(OpenVLA),categorical log-prob 不能直接
@@ -320,10 +386,14 @@ PPO 多轮)均未超过 SFT/DAGGER 基线(GRPO 从 65% 坍缩至 0%;PPO 从 96.7
   只是工程基底。
 - **π1 / ACT-2**:以离线数据(恢复循环、优势条件化)取代在线微调,与本项目的 DAGGER 路线一致。
 
+<a id="improve-next"></a>
+
 ### 若重试 RL 的优先顺序(未验证)
 
 失败分层 DAGGER 扩充 > 冻结 VLA 的受限 residual SAC > 受控 stochastic-flow
 advantage-weighted / ART 更新 > 端到端 PPO。
+
+<a id="structure"></a>
 
 ## 📁 项目结构
 
@@ -349,6 +419,8 @@ so101_vla/
 > 说明:训练产物(outputs/)与评估输出(results/)不随仓库保留;实验结果数字与关键图已归档在
 > docs/ 与 README。数据集由 source/smolvla_so101/record.py、dagger.py 确定性再生成。
 
+<a id="refs"></a>
+
 ## 🔗 参考
 
 - 任务与仿真:[Aron0709/so101-sim2real](https://github.com/Aron0709/so101-sim2real)、
@@ -356,6 +428,8 @@ so101_vla/
 - 模型:[huggingface/lerobot](https://github.com/huggingface/lerobot)(SmolVLA 官方实现)、
   [lerobot/smolvla_base](https://huggingface.co/lerobot/smolvla_base)
 - 前沿对照(调研归档):π1([docs/pi1.pdf](docs/pi1.pdf))、ACT-2、SimpleVLA-RL、RLinf、smolvla_flow_rl
+
+<a id="license"></a>
 
 ## 📄 许可
 
