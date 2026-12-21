@@ -1,6 +1,6 @@
 # SO-101 SmolVLA
 
-**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic 仿真数字孪生闭环(数据采集 → 模型训练 → 模型推理 → 效果评估,经 DAGGER 改进到 96.7%)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ 改进思路(在线 RL 探索与前沿对照)。**
+**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic MuJoCo 仿真闭环(数据采集 → 模型训练 → 模型推理 → 效果评估,经 DAGGER 改进到 96.7%)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ 改进思路(在线 RL 探索与前沿对照)。**
 
 <div align="center">
 
@@ -14,7 +14,7 @@
 
 ## 目录
 
-- [仿真数字孪生](#sim)
+- [MuJoCo 仿真](#sim)
   - [简介](#sim-intro)
   - [方法](#sim-method)
   - [结果](#sim-results)
@@ -40,13 +40,13 @@
 
 <a id="sim"></a>
 
-## 仿真数字孪生
+## MuJoCo 仿真
 
 <a id="sim-intro"></a>
 
 ### 🏡 简介
 
-本项目在 **servo-realistic 的 MuJoCo 数字孪生**中完成 SmolVLA 的完整闭环:
+本项目在 **servo-realistic 的 MuJoCo 仿真**中完成 SmolVLA 的完整闭环:
 
 - **仿真真实度**:Feetech STS3215 舵机模型 —— 命令 10 ms 延迟、4096 tick 位置量化、±1 tick 死区、
   0.5° 齿轮间隙、堵转饱和、反电动势;控制 50 Hz、物理 2 ms。策略在仿真中的行为与真机同分布。
