@@ -1,6 +1,6 @@
 # SO-101 SmolVLA
 
-**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic 仿真数字孪生闭环(数据采集 → 模型训练 → 模型推理 → 效果评估)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ DAGGER 改进迭代(成功率 65% → 96.7%)。**
+**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic 仿真数字孪生闭环(数据采集 → 模型训练 → 模型推理 → 效果评估,经 DAGGER 改进到 96.7%)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ 改进思路(在线 RL 探索与前沿对照)。**
 
 <div align="center">
 
@@ -49,6 +49,52 @@ flowchart LR
 把"从未抓起"的分布偏移失败模式从 86% 打到 0。
 
 模型架构与流匹配细节见 [source/model/smolvla/README.md](source/model/smolvla/README.md)。
+
+### 🏆 结果
+
+| 方法 | 成功率 | 95% CI | lifted 率 |
+|---|---|---|---|
+| 脚本策略(上游参照) | 98% (59/60) | 91–100% | 100% |
+| Zero-shot(base) | 0% (0/30) | 0–11% | 0% |
+| SFT 微调(155 演示*,20k 步) | 65% (39/60) | 52–76% | 70% |
+| **SFT + DAGGER** | **96.7% (58/60)** | **89–99%** | **100%** |
+
+完整实验记录(训练曲线、失败分析、学习曲线):[docs/experiments.md](docs/experiments.md);
+详细中文报告:[docs/report.md](docs/report.md)。
+
+> \* 历史训练使用 155 集(60,605 帧);当前磁盘的确定性重生成数据集为 150 集(150/155 通过成功率过滤),
+> 差异不影响 96.7% 交付(推理仅用其 feature 元信息)。DAGGER 中间数据集(重标注 300 集、合并 455 集)
+> 可由 dagger.py + lerobot-edit-dataset 确定性再生成,仓库只保留最终检查点。
+
+### 📊 实验观察
+
+**任务过程四帧**(开始 → 抓取 → 转移 → 入碗):
+
+<p align="center">
+  <img src="docs/assets/preview_start.png" width="22%">
+  <img src="docs/assets/preview_grasp.png" width="22%">
+  <img src="docs/assets/preview_place.png" width="22%">
+  <img src="docs/assets/preview_done.png" width="22%">
+</p>
+
+**成功集双机位**(左:第三视角,右:俯视视角):
+
+<p align="center">
+  <img src="docs/assets/demo_success_thirdperson.gif" width="45%">
+  <img src="docs/assets/demo_success_overhead.gif" width="45%">
+</p>
+
+**学习曲线**(SFT → DAGGER,60 集成功率):
+
+<p align="center">
+  <img src="docs/assets/learning_curve.png" width="62%">
+</p>
+
+**各阶段行为对比**(脚本专家 → 零样本 → SFT → DAGGER):
+
+| 脚本专家(98%) | 零样本 base(0%) | SFT(65%) | DAGGER(96.7%) |
+|---|---|---|---|
+| ![专家策略](docs/assets/scripted_expert_demo.gif) | ![零样本失败](docs/assets/demo_zeroshot_fail.gif) | ![SFT 失败案例](docs/assets/demo_sft_fail.gif) | ![DAGGER 成功](docs/assets/demo_success_thirdperson_2.gif) |
 
 ### ⚡ 快速开始
 
@@ -263,58 +309,36 @@ lerobot-rollout \
 
 (动图;完整视频:[smolvla_infer.mp4](media/smolvla_infer.mp4))
 
-> 真机与仿真共用同一套 SmolVLA 管线与 LeRobot 数据格式;算法层面的改进在数字孪生的快速、
-> 可控闭环里完成——见下一章。
+> 真机与仿真共用同一套 SmolVLA 管线与 LeRobot 数据格式。算法层面的改进思路——
+> 在线 RL 的探索、前沿做法的对照——见下一章。
 
-## 改进与结果
+## 改进思路
 
-改进迭代在数字孪生里进行:SFT 只到 65%,DAGGER 把"走偏后如何恢复"的标签喂回训练,拉到 96.7%。
+DAGGER(恢复循环)是第一步改进:SFT 65% → 96.7%(见仿真章)。在此基础上继续探索了在线 RL,
+并对前沿做法做了对照调研——把"还能怎么改"想清楚。
 
-### 🏆 结果
+### 在线 RL 的探索与负结果
 
-| 方法 | 成功率 | 95% CI | lifted 率 |
-|---|---|---|---|
-| 脚本策略(上游参照) | 98% (59/60) | 91–100% | 100% |
-| Zero-shot(base) | 0% (0/30) | 0–11% | 0% |
-| SFT 微调(155 演示*,20k 步) | 65% (39/60) | 52–76% | 70% |
-| **SFT + DAGGER** | **96.7% (58/60)** | **89–99%** | **100%** |
+在"单卡 3090 + 流匹配 SmolVLA + 二值成功奖励"的设置下,端到端在线 RL(GRPO 两轮、pi_RL 式
+PPO 多轮)均未超过 SFT/DAGGER 基线(GRPO 从 65% 坍缩至 0%;PPO 从 96.7% 单调下滑)。
+三层原因:① 早期实现错误(六个,已全部实测定位并修复);② 探索噪声把中弱策略的成功率打崩
+(65%→6%),稀疏二值奖励养不饱 critic;③ 近最优策略上"微扰"的期望净收益为负——前沿做法
+(ACT-2 恢复循环、π1 离线优势条件化)本身也绕开了在线 RL 微调这条路。
+完整实验、六个 bug 诊断与三仓库代码对照:[docs/rl-experiments.md](docs/rl-experiments.md)。
 
-完整实验记录(训练曲线、失败分析、学习曲线):[docs/experiments.md](docs/experiments.md);
-详细中文报告:[docs/report.md](docs/report.md)。
+### 前沿对照的借鉴点
 
-> \* 历史训练使用 155 集(60,605 帧);当前磁盘的确定性重生成数据集为 150 集(150/155 通过成功率过滤),
-> 差异不影响 96.7% 交付(推理仅用其 feature 元信息)。DAGGER 中间数据集(重标注 300 集、合并 455 集)
-> 可由 dagger.py + lerobot-edit-dataset 确定性再生成,仓库只保留最终检查点。
+- **SimpleVLA-RL**:GRPO/PPO 作用于离散 action-token(OpenVLA),categorical log-prob 不能直接
+  套到连续 flow-matching chunk;可借鉴件 = 二值奖励、组采样、已执行步掩码、非对称 clip。
+- **RLinf / smolvla_flow_rl**:连续 flow policy 经随机化积分构造 transition likelihood,
+  核心不变量是 rollout 与更新在同一数值面(ratio≈1)。注意 smolvla_flow_rl 不发布结果,
+  只是工程基底。
+- **π1 / ACT-2**:以离线数据(恢复循环、优势条件化)取代在线微调,与本项目的 DAGGER 路线一致。
 
-### 📊 实验观察
+### 若重试 RL 的优先顺序(未验证)
 
-**任务过程四帧**(开始 → 抓取 → 转移 → 入碗):
-
-<p align="center">
-  <img src="docs/assets/preview_start.png" width="22%">
-  <img src="docs/assets/preview_grasp.png" width="22%">
-  <img src="docs/assets/preview_place.png" width="22%">
-  <img src="docs/assets/preview_done.png" width="22%">
-</p>
-
-**成功集双机位**(左:第三视角,右:俯视视角):
-
-<p align="center">
-  <img src="docs/assets/demo_success_thirdperson.gif" width="45%">
-  <img src="docs/assets/demo_success_overhead.gif" width="45%">
-</p>
-
-**学习曲线**(SFT → DAGGER,60 集成功率):
-
-<p align="center">
-  <img src="docs/assets/learning_curve.png" width="62%">
-</p>
-
-**各阶段行为对比**(脚本专家 → 零样本 → SFT → DAGGER):
-
-| 脚本专家(98%) | 零样本 base(0%) | SFT(65%) | DAGGER(96.7%) |
-|---|---|---|---|
-| ![专家策略](docs/assets/scripted_expert_demo.gif) | ![零样本失败](docs/assets/demo_zeroshot_fail.gif) | ![SFT 失败案例](docs/assets/demo_sft_fail.gif) | ![DAGGER 成功](docs/assets/demo_success_thirdperson_2.gif) |
+失败分层 DAGGER 扩充 > 冻结 VLA 的受限 residual SAC > 受控 stochastic-flow
+advantage-weighted / ART 更新 > 端到端 PPO。
 
 ## 📁 项目结构
 
