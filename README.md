@@ -1,6 +1,6 @@
 # SO-101 SmolVLA
 
-**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic MuJoCo 仿真闭环(数据采集 → 模型训练 → 模型推理 → 效果评估,经 DAGGER 改进到 96.7%)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ 改进思路(在线 RL 探索与前沿对照)。**
+**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic MuJoCo 仿真闭环(数据采集 → 模型训练 → 模型推理 → 效果评估,经 DAGGER 改进到 96.7%)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ 改进思路。**
 
 <div align="center">
 
@@ -31,9 +31,6 @@
   - [8. 训练监控](#real-8)
   - [9. SmolVLA 训练与真机推理](#real-9)
 - [改进思路](#improve)
-  - [在线 RL 的探索与负结果](#improve-rl)
-  - [前沿对照的借鉴点](#improve-frontier)
-  - [若重试 RL 的优先顺序(未验证)](#improve-next)
 - [项目结构](#structure)
 - [参考](#refs)
 - [许可](#license)
@@ -354,44 +351,22 @@ lerobot-rollout \
 
 (动图;完整视频:[smolvla_infer.mp4](media/smolvla_infer.mp4))
 
-> 真机与仿真共用同一套 SmolVLA 管线与 LeRobot 数据格式。算法层面的改进思路——
-> 在线 RL 的探索、前沿做法的对照——见下一章。
+> 真机与仿真共用同一套 SmolVLA 管线与 LeRobot 数据格式。算法层面还有哪些方向可以改进——
+> 见下一章。
 
 <a id="improve"></a>
 
 ## 改进思路
 
-DAGGER(恢复循环)是第一步改进:SFT 65% → 96.7%(见仿真章)。在此基础上继续探索了在线 RL,
-并对前沿做法做了对照调研——把"还能怎么改"想清楚。
+几个可能有改进的方向:
 
-<a id="improve-rl"></a>
-
-### 在线 RL 的探索与负结果
-
-在"单卡 3090 + 流匹配 SmolVLA + 二值成功奖励"的设置下,端到端在线 RL(GRPO 两轮、pi_RL 式
-PPO 多轮)均未超过 SFT/DAGGER 基线(GRPO 从 65% 坍缩至 0%;PPO 从 96.7% 单调下滑)。
-三层原因:① 早期实现错误(六个,已全部实测定位并修复);② 探索噪声把中弱策略的成功率打崩
-(65%→6%),稀疏二值奖励养不饱 critic;③ 近最优策略上"微扰"的期望净收益为负——前沿做法
-(ACT-2 恢复循环、π1 离线优势条件化)本身也绕开了在线 RL 微调这条路。
-完整实验、六个 bug 诊断与三仓库代码对照:[docs/rl-experiments.md](docs/rl-experiments.md)。
-
-<a id="improve-frontier"></a>
-
-### 前沿对照的借鉴点
-
-- **SimpleVLA-RL**:GRPO/PPO 作用于离散 action-token(OpenVLA),categorical log-prob 不能直接
-  套到连续 flow-matching chunk;可借鉴件 = 二值奖励、组采样、已执行步掩码、非对称 clip。
-- **RLinf / smolvla_flow_rl**:连续 flow policy 经随机化积分构造 transition likelihood,
-  核心不变量是 rollout 与更新在同一数值面(ratio≈1)。注意 smolvla_flow_rl 不发布结果,
-  只是工程基底。
-- **π1 / ACT-2**:以离线数据(恢复循环、优势条件化)取代在线微调,与本项目的 DAGGER 路线一致。
-
-<a id="improve-next"></a>
-
-### 若重试 RL 的优先顺序(未验证)
-
-失败分层 DAGGER 扩充 > 冻结 VLA 的受限 residual SAC > 受控 stochastic-flow
-advantage-weighted / ART 更新 > 端到端 PPO。
+1. **失败分层 DAGGER 扩充**:按失败模式(未抓起 / 抓起掉落 / 近碗偏移)分层重标注采集,
+   针对性扩大"恢复"标签的覆盖。
+2. **受控在线 RL**:冻结 VLA 加受限 residual SAC,或受控 stochastic-flow
+   advantage-weighted / ART 更新;端到端 GRPO/PPO 此前实测未超基线,负结果与六个 bug 诊断
+   归档在 [docs/rl-experiments.md](docs/rl-experiments.md)。
+3. **前沿离线路线对照**:π1 的优势条件化、ACT-2 的恢复循环与本项目的 DAGGER 同族,
+   可作为多任务与组合泛化的对照基线继续推进。
 
 <a id="structure"></a>
 
