@@ -360,13 +360,11 @@ lerobot-rollout \
 
 几个可能有改进的方向:
 
-1. **失败分层 DAGGER 扩充**:按失败模式(未抓起 / 抓起掉落 / 近碗偏移)分层重标注采集,
-   针对性扩大"恢复"标签的覆盖。
+1. **失败分层 DAGGER 扩充**:按失败模式分层采集与重标注,继续扩大恢复标签的覆盖。
 2. **受控在线 RL**:冻结 VLA 加受限 residual SAC,或受控 stochastic-flow
-   advantage-weighted / ART 更新;端到端 GRPO/PPO 此前实测未超基线,负结果与六个 bug 诊断
-   归档在 [docs/rl-experiments.md](docs/rl-experiments.md)。
-3. **前沿离线路线对照**:π1 的优势条件化、ACT-2 的恢复循环与本项目的 DAGGER 同族,
-   可作为多任务与组合泛化的对照基线继续推进。
+   advantage-weighted / ART 更新。
+3. **前沿离线路线对照**:π1 的优势条件化、ACT-2 的恢复循环,可作为多任务与组合泛化的
+   对照基线。
 
 <a id="structure"></a>
 
