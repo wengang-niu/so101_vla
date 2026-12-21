@@ -1,334 +1,164 @@
-# SO-101 VLA
+# SO-101 SmolVLA
 
-> 两个章节：**经典方案复现**——用 LeRobot 在自攒 SO-101 机械臂上跑通 ACT / SmolVLA / pi0
-> 的全链路记录（标定 → 遥操作 → 数据采集 → 训练 → 真机推理）；**我的 miniVLA**——从零实现
-> 一个小 VLA 吃透每个组件，并在它上面做持续学习创新。
-> 训练任务：**"Put the toy on the plate"**（把玩具放到盘子上）。
+**在 servo-realistic 仿真数字孪生中,用 SmolVLA 实现 $110 SO-101 机械臂的 pick-and-place:数据采集 → 模型训练 → 模型推理 → 效果评估。**
 
-| 项目 | 内容 |
-|---|---|
-| 机械臂 | SO-101 leader + follower（自攒，Feetech STS3215 舵机） |
-| 相机 | 腕部 + 顶部双路 USB 相机，640×480 @ 30fps |
-| 数据 | `niuwengang123/lerobot_dataset_put_toy`，40 条遥操作 episode，LeRobotDataset v3.0 |
-| 算法 | ACT（训练+真机）、SmolVLA（从零+微调+真机）、pi0（全量+LoRA） |
-| 框架 | LeRobot（源码安装）+ wandb / nvitop 监控 |
+<div align="center">
 
----
+![DAGGER 策略成功集,第三视角](docs/assets/demo_success_thirdperson.gif)
 
-# 经典方案复现
+*DAGGER 微调后的 SmolVLA 执行"Pick up the cube and place it in the bowl.":抓取、转移、落入碗中,全程约 7 s。*
 
-## 1. 软件环境
+</div>
 
-```bash
-conda create -y -n lerobot python=3.12
-conda activate lerobot
-git clone https://github.com/huggingface/lerobot.git
-cd lerobot
-pip install -e ".[feetech]"
+## 🏡 简介
+
+本项目在 **servo-realistic 的 MuJoCo 数字孪生**中完成 SmolVLA 的完整闭环:
+
+- **仿真真实度**:Feetech STS3215 舵机模型 —— 命令 10 ms 延迟、4096 tick 位置量化、±1 tick 死区、
+  0.5° 齿轮间隙、堵转饱和、反电动势;控制 50 Hz、物理 2 ms。策略在仿真中的行为与真机同分布。
+- **模型**:[lerobot/smolvla_base](https://huggingface.co/lerobot/smolvla_base)
+  (SmolVLM2-500M 骨干 + π0 式流匹配 action expert),450M 参数,冻结视觉编码器、
+  训练 VLM 文本骨干与流匹配动作专家(动作专家 ~106M),单张 RTX 3090 24GB 可训。
+- **结果**:SFT 65% → **DAGGER 96.7%**,与脚本专家 98% 持平;在线 RL 尝试已归档(未超基线)。
+
+## 🧠 方法
+
+```mermaid
+flowchart LR
+    subgraph 数据
+        A[脚本专家策略<br/>IK + min-jerk] -->|155 集成功演示*| B[LeRobot v3 数据集]
+    end
+    subgraph 训练
+        B --> C[SFT 微调<br/>lerobot-train 20k 步]
+        C --> D[65% 策略]
+        D -->|on-policy rollout| E[DAGGER<br/>专家 IK 状态条件化重标注]
+        E -->|300 集成败全保留| F[合并重训 15k 步]
+    end
+    subgraph 推理
+        F --> G[96.7% 策略<br/>50 步流匹配块推理]
+    end
+    subgraph 评估
+        G --> H[60 集固定种子评估<br/>Wilson 区间 + 录像]
+    end
 ```
 
-环境自检：
+**DAGGER(核心提分手段)**:模型自己 rollout,专家(确定性脚本策略)对模型的**每一个实测状态**
+用 IK 重解到下一名义路径点,把"走偏后如何恢复"的标签喂回训练——对标 ACT-2 的恢复循环,
+把"从未抓起"的分布偏移失败模式从 86% 打到 0。
+
+模型架构与流匹配细节见 [source/model/smolvla/README.md](source/model/smolvla/README.md)。
+
+## 🏆 结果
+
+| 方法 | 成功率 | 95% CI | lifted 率 |
+|---|---|---|---|
+| 脚本策略(上游参照) | 98% (59/60) | 91–100% | 100% |
+| Zero-shot(base) | 0% (0/30) | 0–11% | 0% |
+| SFT 微调(155 演示*,20k 步) | 65% (39/60) | 52–76% | 70% |
+| **SFT + DAGGER** | **96.7% (58/60)** | **89–99%** | **100%** |
+
+完整实验记录(训练曲线、失败分析、学习曲线):[docs/experiments.md](docs/experiments.md);
+详细中文报告:[docs/report.md](docs/report.md)。
+
+> \* 历史训练使用 155 集(60,605 帧);当前磁盘的确定性重生成数据集为 150 集(150/155 通过成功率过滤),
+> 差异不影响 96.7% 交付(推理仅用其 feature 元信息)。DAGGER 中间数据集(重标注 300 集、合并 455 集)
+> 可由 dagger.py + lerobot-edit-dataset 确定性再生成,仓库只保留最终检查点。
+
+## 📊 实验观察
+
+**任务过程四帧**(开始 → 抓取 → 转移 → 入碗):
+
+<p align="center">
+  <img src="docs/assets/preview_start.png" width="22%">
+  <img src="docs/assets/preview_grasp.png" width="22%">
+  <img src="docs/assets/preview_place.png" width="22%">
+  <img src="docs/assets/preview_done.png" width="22%">
+</p>
+
+**成功集双机位**(左:第三视角,右:俯视视角):
+
+<p align="center">
+  <img src="docs/assets/demo_success_thirdperson.gif" width="45%">
+  <img src="docs/assets/demo_success_overhead.gif" width="45%">
+</p>
+
+**学习曲线**(SFT → DAGGER,60 集成功率):
+
+<p align="center">
+  <img src="docs/assets/learning_curve.png" width="62%">
+</p>
+
+**各阶段行为对比**(脚本专家 → 零样本 → SFT → DAGGER):
+
+| 脚本专家(98%) | 零样本 base(0%) | SFT(65%) | DAGGER(96.7%) |
+|---|---|---|---|
+| ![专家策略](docs/assets/scripted_expert_demo.gif) | ![零样本失败](docs/assets/demo_zeroshot_fail.gif) | ![SFT 失败案例](docs/assets/demo_sft_fail.gif) | ![DAGGER 成功](docs/assets/demo_success_thirdperson_2.gif) |
+
+## ⚡ 快速开始
 
 ```bash
-python -c "
-import torch, lerobot
-print('CUDA available:', torch.cuda.is_available())
-print('CUDA version:', torch.version.cuda)
-print('Lerobot version:', lerobot.__version__)
-"
+# 环境:conda env so101_sim 已包含 lerobot 0.7.1 + mujoco 4.1 + torch 2.11(cu128)
+source /home/root123/software/miniforge3/etc/profile.d/conda.sh && conda activate so101_sim
+cd source
+
+# 0. 数据(推理与训练均需,确定性可再生成;首次运行先执行第 2 步采集)
+#    第 1 步推理依赖 data/so101-pickplace-sim 提供 feature 元信息
+
+# 1. 推理演示(最终 DAGGER 策略,60 集评估 + 5 条录像)
+python -m smolvla_so101.rollout \
+  --checkpoint ../checkpoint/dagger-96pct-final \
+  --episodes 60 --record-videos 5 --tag demo
+
+# 2. 数据采集(脚本策略演示 → LeRobot v3,~8 分钟)
+python -m smolvla_so101.record --episodes 160 --workers 8 --seed 0
+
+# 3. 训练 SFT
+lerobot-train --config_path smolvla_so101/configs/smolvla_train.yaml
+
+# 4. DAGGER 采集 + 合并 + 重训
+python -m smolvla_so101.dagger --episodes 300 --workers 2 --seed 0
+lerobot-edit-dataset --new_repo_id so101-pickplace-sim-dagger \
+  --new_root ../data/so101-pickplace-sim-dagger \
+  --operation.type merge \
+  --operation.repo_ids "['so101-pickplace-sim', 'so101-pickplace-dagger']" \
+  --operation.roots "['../data/so101-pickplace-sim', '../data/so101-pickplace-dagger']"
+lerobot-train --config_path smolvla_so101/configs/smolvla_dagger_train.yaml
 ```
 
-## 2. 舵机标定
+## 📁 项目结构
 
-```bash
-ls /dev/ttyACM*
-
-lerobot-calibrate \
-    --teleop.type=so101_leader \
-    --teleop.port=/dev/ttyACM0 \
-    --teleop.id=g_leader_arm
-
-lerobot-calibrate \
-    --robot.type=so101_follower \
-    --robot.port=/dev/ttyACM1 \
-    --robot.id=g_follower_arm
+```
+so101_vla/
+├── README.md                  # 本文件
+├── source/                    # 代码
+│   ├── model/smolvla/         #   SmolVLA 模型代码(从 lerobot 0.7.1 抽取的可读副本)
+│   └── smolvla_so101/         #   管线包:env / record / dagger / rollout + 训练配置
+├── checkpoint/                # 权重(实体目录,sft-65pct 与 dagger-96pct-final)
+├── mujoco/                    # MuJoCo 环境(servo-realistic 孪生代码 + 场景 XML/网格)
+├── docs/                      # 参考文档 + 实验结果 + README 图片素材
+│   ├── setup.md              #   环境搭建与已知坑
+│   ├── report.md              #   详细中文报告
+│   ├── experiments.md         #   实验汇总
+│   ├── rl-experiments.md      #   RL 尝试归档(非主线)
+│   └── assets/                #   demo gif、学习曲线、关键帧
+├── data/                      # LeRobot 数据集(可再生成:record.py / dagger.py)
+└── plan.md                    # 原始任务计划
 ```
 
-## 3. 遥操作
+> 说明:训练产物(outputs/)与评估输出(results/)不随仓库保留;实验结果数字与关键图已归档在
+> docs/ 与 README。数据集由 source/smolvla_so101/record.py、dagger.py 确定性再生成。
 
-```bash
-lerobot-teleoperate \
-  --robot.type=so101_follower \
-  --robot.port=/dev/ttyACM1 \
-  --robot.id=g_follower_arm \
-  --teleop.type=so101_leader \
-  --teleop.port=/dev/ttyACM0 \
-  --teleop.id=g_leader_arm
-```
+## 🔗 参考
 
-## 4. 数据采集
+- 任务与仿真:[Aron0709/so101-sim2real](https://github.com/Aron0709/so101-sim2real)、
+  [mujoco_menagerie/robotstudio_so101](https://github.com/google-deepmind/mujoco_menagerie/tree/main/robotstudio_so101)
+- 模型:[huggingface/lerobot](https://github.com/huggingface/lerobot)(SmolVLA 官方实现)、
+  [lerobot/smolvla_base](https://huggingface.co/lerobot/smolvla_base)
+- 前沿对照(调研归档):π1([docs/pi1.pdf](docs/pi1.pdf))、ACT-2、SimpleVLA-RL、RLinf、smolvla_flow_rl
 
-采集质量参考：[what makes a good dataset](https://huggingface.co/blog/lerobot-datasets#what-makes-a-good-dataset)（复位位姿一致、背景干净、成功轨迹覆盖完整）。
+## 📄 许可
 
-```bash
-lerobot-record \
-  --robot.type=so101_follower \
-  --robot.port=/dev/ttyACM1 \
-  --robot.id=g_follower_arm \
-  --robot.cameras='{"wrist":{"type":"opencv","index_or_path":"/dev/video4","width":640,"height":480,"fps":30,"fourcc":"MJPG"},"top":{"type":"opencv","index_or_path":"/dev/video0","width":640,"height":480,"fps":30,"fourcc":"MJPG"}}' \
-  --teleop.type=so101_leader \
-  --teleop.port=/dev/ttyACM0 \
-  --teleop.id=g_leader_arm \
-  --dataset.repo_id=niuwengang123/lerobot_dataset_put_toy \
-  --dataset.root=$DATA_ROOT/lerobot_dataset_put_toy \
-  --dataset.num_episodes=40 \
-  --dataset.single_task="Put the toy on the plate" \
-  --dataset.push_to_hub=false \
-  --dataset.episode_time_s=60 \
-  --dataset.reset_time_s=10 \
-  --display_data=true
-```
-
-<img src="media/record_config.jpg" alt="录制配置" width="420">
-
-采集演示：
-
-![数据采集演示](media/data_collection.gif)
-
-（动图；完整视频：[data_collection.mp4](media/data_collection.mp4)）
-
-## 5. 数据格式（LeRobotDataset v3.0）
-
-- **`data/`** — 数值：每帧一行 parquet（action、observation.state、时间戳、各种 index）
-- **`videos/`** — 图像：每个相机一个子目录，帧编进 mp4（av1/yuv420p/30fps）
-- **`meta/`** — 描述：`info.json`（身份信息）、`stats.json`（统计）、`tasks.parquet`（任务）、`episodes/`（每集元数据）
-
-## 6. 数据可视化
-
-- https://huggingface.co/spaces/lerobot/visualize_dataset
-- http://io-ai.tech/lerobot
-
-## 7. Hugging Face 上传 / 下载
-
-```bash
-pip install huggingface_hub
-hf auth login        # 交互式登录，勿硬编码 token
-hf upload niuwengang123/lerobot_dataset_put_toy ./data/ --repo-type=dataset
-hf download --repo-type dataset niuwengang123/lerobot_dataset_put_toy --local-dir ./data
-```
-
-## 8. 训练监控
-
-```bash
-pip install wandb && wandb login   # 交互式登录，勿硬编码 API key
-pip install nvitop                 # 盯显存 / 利用率
-```
-
----
-
-## 9. 训练与推理
-
-### 9.1 ACT
-
-**训练：**
-
-```bash
-lerobot-train \
-  --dataset.repo_id=niuwengang123/lerobot_dataset_put_toy \
-  --dataset.root=$DATA_ROOT/lerobot_dataset_put_toy \
-  --dataset.revision=main \
-  --dataset.streaming=false \
-  --policy.type=act \
-  --output_dir=$OUTPUT_DIR/toy/act/ \
-  --job_name=toy \
-  --policy.device=cuda \
-  --wandb.enable=true \
-  --wandb.project=toy_project_act \
-  --policy.push_to_hub=false \
-  --steps=20000 \
-  --batch_size=6
-```
-
-<img src="media/act_train_curve.png" alt="ACT 训练曲线" width="500">
-
-**真机推理：**
-
-```bash
-lerobot-rollout \
-  --strategy.type=base \
-  --robot.type=so101_follower \
-  --robot.port=/dev/ttyACM1 \
-  --robot.cameras='{"wrist":{"type":"opencv","index_or_path":"/dev/video0","width":640,"height":480,"fps":30,"fourcc":"MJPG"},"top":{"type":"opencv","index_or_path":"/dev/video4","width":640,"height":480,"fps":30,"fourcc":"MJPG"}}' \
-  --robot.id=g_follower_arm \
-  --display_data=true \
-  --task="Put the toy on the plate" \
-  --duration=10000 \
-  --policy.path=$OUTPUT_DIR/toy/act/checkpoints/020000/pretrained_model
-```
-
-真机演示（ACT）：
-
-![ACT 真机演示](media/act_infer.gif)
-
-（动图；完整视频：[act_infer.mp4](media/act_infer.mp4)）
-
-### 9.2 SmolVLA
-
-**训练（全量）：**
-
-```bash
-lerobot-train \
-  --dataset.repo_id=niuwengang123/lerobot_dataset_put_toy \
-  --dataset.root=$DATA_ROOT/lerobot_dataset_put_toy \
-  --dataset.revision=main \
-  --dataset.streaming=false \
-  --policy.type=smolvla \
-  --output_dir=$OUTPUT_DIR/lerobot/output \
-  --job_name=toy_smolvla \
-  --policy.device=cuda \
-  --wandb.enable=true \
-  --wandb.project=toy_project_smolvla \
-  --policy.push_to_hub=false \
-  --steps=40000 \
-  --batch_size=8
-```
-
-**训练（从 `lerobot/smolvla_base` 微调）：**
-
-```bash
-lerobot-train \
-  --policy.path=lerobot/smolvla_base \
-  --dataset.repo_id=niuwengang123/lerobot_dataset_put_toy \
-  --dataset.root=$DATA_ROOT/lerobot_dataset_put_toy \
-  --dataset.revision=main \
-  --dataset.streaming=false \
-  --output_dir=$OUTPUT_DIR/lerobot/output \
-  --job_name=toy_smolvla \
-  --policy.device=cuda \
-  --policy.empty_cameras=1 \
-  --rename_map='{"observation.images.top": "observation.images.camera1", "observation.images.wrist": "observation.images.camera2"}' \
-  --wandb.enable=true \
-  --wandb.project=toy_project_smolvla \
-  --policy.push_to_hub=false \
-  --steps=40000 \
-  --batch_size=8
-```
-
-> `--rename_map` 把数据集的相机键名映射到 checkpoint 期望的 `camera1/camera2`；
-> `--policy.empty_cameras=1` 补齐相机槽位。微调和推理时都要带上。
-
-<img src="media/smolvla_train_curve.png" alt="SmolVLA 训练曲线" width="500">
-
-**真机推理：**
-
-```bash
-lerobot-rollout \
-  --strategy.type=base \
-  --robot.type=so101_follower \
-  --robot.port=/dev/ttyACM1 \
-  --robot.cameras='{"wrist":{"type":"opencv","index_or_path":"/dev/video4","width":640,"height":480,"fps":30,"fourcc":"MJPG"},"top":{"type":"opencv","index_or_path":"/dev/video0","width":640,"height":480,"fps":30,"fourcc":"MJPG"}}' \
-  --robot.id=g_follower_arm \
-  --rename_map='{"observation.images.top":"observation.images.camera1","observation.images.wrist":"observation.images.camera2"}' \
-  --display_data=false \
-  --task="Put the toy on the plate" \
-  --duration=10000 \
-  --policy.path=$OUTPUT_DIR/model/smolvla_040000/040000/pretrained_model
-```
-
-真机演示（SmolVLA）：
-
-![SmolVLA 真机演示](media/smolvla_infer.gif)
-
-（动图；完整视频：[smolvla_infer.mp4](media/smolvla_infer.mp4)）
-
-### 9.3 pi0
-
-**训练（全量）：**
-
-```bash
-# 依赖
-pip install -e ".[pi]"
-pip install 'lerobot[dataset]'
-pip install 'lerobot[training]'
-```
-
-```bash
-lerobot-train \
-  --dataset.repo_id=niuwengang123/lerobot_dataset_put_toy \
-  --dataset.revision=main \
-  --dataset.root=$DATA_ROOT/lerobot_dataset_put_toy \
-  --dataset.streaming=false \
-  --policy.type=pi0 \
-  --output_dir=$OUTPUT_DIR/toy_pi0 \
-  --job_name=toy_pi0 \
-  --policy.pretrained_path=lerobot/pi0_base \
-  --policy.compile_model=true \
-  --policy.gradient_checkpointing=true \
-  --policy.dtype=bfloat16 \
-  --policy.freeze_vision_encoder=false \
-  --policy.train_expert_only=false \
-  --steps=50000 \
-  --policy.device=cuda \
-  --policy.push_to_hub=false \
-  --wandb.enable=true \
-  --wandb.project=toy_project_pi_0 \
-  --batch_size=8
-```
-
-**训练（LoRA 微调）：**
-
-```bash
-pip install 'lerobot[peft]'
-```
-
-```bash
-lerobot-train \
-  --dataset.repo_id=niuwengang123/lerobot_dataset_put_toy \
-  --dataset.revision=main \
-  --dataset.root=$DATA_ROOT/lerobot_dataset_put_toy \
-  --dataset.streaming=false \
-  --policy.type=pi0 \
-  --output_dir=$OUTPUT_DIR/toy_pi0_lora \
-  --job_name=toy_pi0_lora \
-  --policy.pretrained_path=lerobot/pi0_base \
-  --policy.compile_model=false \
-  --policy.gradient_checkpointing=true \
-  --policy.dtype=bfloat16 \
-  --steps=3000 \
-  --policy.device=cuda \
-  --policy.push_to_hub=false \
-  --wandb.enable=true \
-  --wandb.project=toy_project_pi_0 \
-  --batch_size=8 \
-  --peft.method_type=LORA \
-  --peft.r=16 \
-  --peft.lora_alpha=16
-```
-
-> 显存技巧：`gradient_checkpointing` + `bfloat16` +（可选）`train_expert_only` 是
-> 3B 级 pi0 塞进 48GB 单机的关键；LoRA（r=16）进一步把可训练参数压到 ~1%。
-> **真机推理暂略**（待补：pi0 bf16 推理 >8GB，需 int8 / ONNX / 远程推理）。
-
----
-
-# 我的 miniVLA
-
-> 从零实现的小型 VLA（<25M 参数）。这一章只讲算法思路。
-
-## 思路一：从观测到动作
-
-<img src="media/minivla_framework.png" alt="miniVLA 算法框架" width="780">
-
-**flow matching 的意思**：训练时把真实动作块和纯噪声按比例插值，学"从噪声流向真实动作块"的方向（速度场）；推理时从纯噪声出发，沿速度场积分约 10 步，就"流"到一个合理动作块。多个都合理的行为（多模态）由速度场自然表达，不需要额外的隐变量。
-
-## 思路二：学新任务，不忘旧技能（持续学习）
-
-<img src="media/continual_framework.png" alt="持续学习框架" width="780">
-
-- **基座永远冻结**：变强只发生在新增的小专家和锚点库上；
-- **知识隔离**：每个任务的旧技能存在自己的 LoRA 专家里，不怕被新任务覆盖；
-- **只记关键经验**：回放只挑够新颖 / 有冲突的 episode，用最少的记忆抵消遗忘。
-
-## License
-
-Apache-2.0（代码与文档）。pi0 等第三方权重受其自身许可约束（Gemma ToU），不随仓库分发。
+- 本仓库代码:MIT(见 [LICENSE](LICENSE))。
+- source/model/smolvla/:来自 lerobot(Apache-2.0,见其中 LEROBOT_LICENSE.txt)。
+- mujoco/so101_sim2real/:来自 so101-sim2real(MIT,见其中 LICENSE.orig.txt);
+  MuJoCo 模型来自 Menagerie(Apache-2.0)。

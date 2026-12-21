@@ -1,0 +1,28 @@
+# SmolVLA 训练配置(lerobot 0.7.1,lerobot-train --config_path=...)
+# 基线:lerobot/smolvla_base 微调,冻结 VLM/视觉编码器,只训 action expert(约 106M 参数)。
+dataset:
+  repo_id: so101-pickplace-sim
+  root: /home/root123/workspace/source/so101_vla/data/so101-pickplace-sim
+  video_backend: pyav
+  eval_split: 0.1
+policy:
+  path: lerobot/smolvla_base
+  repo_id: smolvla-so101  # smolvla_base 配置带 push_to_hub=true,校验要求 repo_id 非空
+  push_to_hub: false
+  dtype: bfloat16
+  device: cuda
+rename_map:
+  observation.images.overhead: observation.images.camera1
+  observation.images.wrist: observation.images.camera2
+steps: 20000
+batch_size: 32
+num_workers: 8
+seed: 1000
+output_dir: /home/root123/workspace/source/so101_vla/outputs/train
+job_name: smolvla-so101
+save_freq: 2500
+log_freq: 50
+env_eval_freq: 0
+eval_steps: 1000
+trackio:
+  enable: false

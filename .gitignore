@@ -7,16 +7,21 @@ notes-private/
 
 # Training / eval artifacts (root-anchored so src/.../data/ packages are not ignored)
 /outputs/
+/results/
 /runs/
 /wandb/
 /data/
-/checkpoints/
+/checkpoint/*
+!/checkpoint/README.md
 *.pt
 *.pth
 *.ckpt
 *.safetensors
 *.onnx
 *.engine
+*.npy
+*.pkl
+*.log
 
 # Python
 __pycache__/

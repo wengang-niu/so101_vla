@@ -1,0 +1,28 @@
+# SmolVLA DAGGER 重训配置(lerobot 0.7.1)
+# 起点:020000 SFT 检查点;数据集:原始 155 eps + DAGGER 重标注 300 eps 合并。
+dataset:
+  repo_id: so101-pickplace-sim-dagger
+  root: /home/root123/workspace/source/so101_vla/data/so101-pickplace-sim-dagger
+  video_backend: pyav
+  eval_split: 0.1
+policy:
+  path: /home/root123/workspace/source/so101_vla/checkpoint/sft-65pct
+  repo_id: smolvla-so101-dagger
+  push_to_hub: false
+  dtype: bfloat16
+  device: cuda
+rename_map:
+  observation.images.overhead: observation.images.camera1
+  observation.images.wrist: observation.images.camera2
+steps: 15000
+batch_size: 32
+num_workers: 8
+seed: 1000
+output_dir: /home/root123/workspace/source/so101_vla/outputs/train-dagger
+job_name: smolvla-dagger
+save_freq: 2500
+log_freq: 50
+env_eval_freq: 0
+eval_steps: 1000
+trackio:
+  enable: false

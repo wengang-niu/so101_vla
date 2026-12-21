@@ -1,0 +1,142 @@
+"""SO-101 方块→碗 pick-and-place Gymnasium 风格环境(servo-realistic 仿真)。
+
+观测: observation.state(6 维弧度,量化编码器视角)+ 两路 RGB 图像(overhead / wrist)。
+动作: action(6 维弧度,绝对关节目标,gripper 为第 6 维)。
+控制频率 50 Hz,物理步长 0.002 s,伺服模型含 10 ms 延迟、4096 tick 量化、
+死区、齿轮间隙与力矩饱和(与真机 Feetech STS3215 一致)。
+"""
+
+from __future__ import annotations
+
+import mujoco
+from pathlib import Path
+import numpy as np
+
+from so101_sim2real.evaluation import BOWL_POS, check_success
+from so101_sim2real.kinematics import Kinematics
+from so101_sim2real.robot import JOINT_NAMES
+from so101_sim2real.sim import SimRobot
+
+CONTROL_HZ = 50.0
+CONTROL_DT = 1.0 / CONTROL_HZ
+N_JOINTS = 6
+
+# 初始关节角(evaluation 中的 HOME 位姿)
+HOME_Q = np.array([0.0, -1.0, 1.0, 0.8, 0.0, 0.0], dtype=np.float64)
+
+# 方块随机化区域(与上游仓库 evaluation 一致)
+CUBE_X_RANGE = (0.17, 0.27)
+CUBE_Y_RANGE = (0.04, 0.16)
+CUBE_HALF = 0.0125
+
+TASK_TEXT = "Pick up the cube and place it in the bowl."
+
+
+class So101PickPlaceEnv:
+    """50 Hz 控制的仿真环境,观测与动作均对齐 LeRobot SO-101 约定(6 维弧度)。"""
+
+    def __init__(
+        self,
+        seed: int = 0,
+        overhead_size: tuple[int, int] = (640, 480),
+        wrist_size: tuple[int, int] = (320, 240),
+        home_q: np.ndarray = HOME_Q,
+    ) -> None:
+        self.rng = np.random.default_rng(seed)
+        self.robot = SimRobot()
+        self.kin = Kinematics(self.robot.model)
+        self.home_q = np.asarray(home_q, dtype=np.float64).copy()
+        self.renderers = {
+            "overhead": mujoco.Renderer(self.robot.model, height=overhead_size[1], width=overhead_size[0]),
+            "wrist": mujoco.Renderer(self.robot.model, height=wrist_size[1], width=wrist_size[0]),
+            "showcase": mujoco.Renderer(self.robot.model, height=480, width=640),
+        }
+        self.camera_ids = {
+            "overhead": self.robot.model.camera("overhead").id,
+            "wrist": self.robot.model.camera("wrist_cam").id,
+            "showcase": self.robot.model.camera("showcase").id,
+        }
+        self.cube_pos = np.zeros(3)
+        self.cube_yaw = 0.0
+        self._last_command = None
+
+    # ------------------------------------------------------------------ reset
+    def reset(
+        self,
+        cube_pos: np.ndarray | None = None,
+        cube_yaw: float | None = None,
+        q: np.ndarray | None = None,
+        render: bool = True,
+    ) -> dict:
+        """重置环境:碗固定、手臂回 HOME、方块随机(或指定)放置,静置 0.3 s。
+
+        render=False 时跳过相机渲染(RL 训练 rollout 的物理 tick 用,省 50 倍渲染开销)。
+        """
+        self.robot.set_fixed_body_pos("bowl", BOWL_POS)
+        self.robot.reset(self.home_q if q is None else np.asarray(q, dtype=np.float64))
+        if cube_pos is None:
+            cube_pos = np.array(
+                [
+                    float(self.rng.uniform(*CUBE_X_RANGE)),
+                    float(self.rng.uniform(*CUBE_Y_RANGE)),
+                    CUBE_HALF,
+                ]
+            )
+        if cube_yaw is None:
+            cube_yaw = float(self.rng.uniform(-np.pi, np.pi))
+        self.cube_pos = np.asarray(cube_pos, dtype=np.float64).copy()
+        self.cube_yaw = float(cube_yaw)
+        self.robot.set_body_pose("cube", self.cube_pos, self.cube_yaw)
+        self.robot.wait(0.3)
+        self._last_command = self.home_q.copy()
+        if render:
+            return self.observe()
+        return {}  # 调用方自行渲染/不渲染
+
+    # ---------------------------------------------------------------- observe
+    def observe(self) -> dict:
+        """返回 LeRobot 风格观测字典(numpy 数组)。"""
+        return {
+            "observation.state": self.robot.read_joint_positions().astype(np.float32),
+            "observation.images.overhead": self.render("overhead"),
+            "observation.images.wrist": self.render("wrist"),
+        }
+
+    def render(self, camera: str) -> np.ndarray:
+        renderer = self.renderers[camera]
+        renderer.update_scene(self.robot.data, camera=self.camera_ids[camera])
+        return renderer.render()  # (H, W, 3) uint8
+
+    # ------------------------------------------------------------------- step
+    def step(self, action: np.ndarray, render: bool = True) -> dict:
+        a = np.asarray(action, dtype=np.float64)
+        self.robot.write_joint_targets(a)
+        self.robot.wait(CONTROL_DT)
+        self._last_command = a.copy()
+        if render:
+            return self.observe()
+        return {}
+
+    def current_command(self) -> np.ndarray:
+        """最近一次写入的关节目标(采集数据时作为 action 标签)。"""
+        assert self._last_command is not None, "call reset() first"
+        return self._last_command.astype(np.float32)
+
+    # ---------------------------------------------------------------- metrics
+    def success(self) -> tuple[bool, float, np.ndarray]:
+        """方块静止于碗内(内壁半径内且低于碗沿)。"""
+        ok, dist, cube = check_success(self.robot, BOWL_POS)
+        return bool(ok), float(dist), cube
+
+    @property
+    def time(self) -> float:
+        return self.robot.time
+
+    @property
+    def joint_names(self) -> tuple[str, ...]:
+        return JOINT_NAMES
+
+    def close(self) -> None:
+        for r in self.renderers.values():
+            r.close()
+
