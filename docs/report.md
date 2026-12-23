@@ -112,7 +112,34 @@ Zero-shot 说明:base 模型按原配置直接推理(其状态归一化统计来
 - 关键帧:docs/assets/preview_start / grasp / place / done.png
 - (完整 mp4 录像属运行产物,推理命令 `--record-videos N` 可再生成)
 
-## 5. 结论与改进方向
+## 5. 双任务扩展(堆叠)
+
+在 DAGGER 96.7% 的单任务基础上做指令跟随扩展:同一场景、同一模型,按指令区分两个任务。
+
+**任务与场景**:场景新增一块固定在 (0.10, 0.10) 的底座方块 `cube_base`(与被抓方块同色),两任务共用
+全部物体,仅指令文本不同——任务 0 "Pick up the cube and place it in the bowl.",任务 1
+"Pick up the cube and stack it on top of the other cube."。
+
+**专家策略**:`ScriptedPickPlace.run_stack` 复用抓取原语,放置前**实测方块位姿校正目标**(被夹方块
+相对工具点有 ~1 cm 滞后,两段 touch-up 后落点偏差 1–2 mm),贴底座顶面留 ~4 mm 下落间隙松手。
+**成功判定**顺序无关(任一方块叠上另一块):中心距 <2 cm、上层高度 0.03–0.045 m、速度近零、
+**夹爪已松开**(防"夹着悬空"假成功)。
+
+**数据与训练**:专家演示采集 155/160(入碗)+ 300/300(堆叠)全成功保留,合并 455 集/182,405 帧;
+从 dagger-96pct-final 续训 20k 步(bs 32,GPU 单卡)。
+
+**结果**(各 60 集):
+
+| 任务 | 成功率 | 95% CI | lifted | 成功集距目标中位距离 |
+|---|---|---|---|---|
+| 堆叠(新增) | **73.3% (44/60)** | 61–83% | 49/60 | 6.4 mm |
+| 入碗(回归) | 83.3% (50/60) | 72–91% | 51/60 | 29.5 mm |
+
+堆叠从零到 73.3% 只用一轮 SFT 续训,成功轨迹 ~7 s 与脚本专家同量级;入碗较单任务 96.7%
+遗忘 ~13 点(双任务微调 + 数据比 2:1 偏新任务)。按计划本轮到此为止,后续恢复路径与单任务
+同款:DAGGER 轮(堆叠 on-policy + 专家重标注)预期可把堆叠推到 90%+ 并带动入碗回升。
+
+## 6. 结论与改进方向
 
 ### DAGGER(对标 ACT-2 恢复循环)
 
@@ -120,27 +147,29 @@ Zero-shot 说明:base 模型按原配置直接推理(其状态归一化统计来
 - 规模:300 集 × ~377 帧 ≈ 11.3 万帧,与原始 155 集合并(455 集/173,630 帧),从 020000 重训 15k 步。
 - **结果:58/60 = 96.7%(95% CI 89–99%)**,lifted 100%,落碗 p90 38mm —— 与脚本专家 98% 持平,"从未抓起"失败模式消失。
 
-**最终结论**:SmolVLA 微调 65%(零样本 0%,脚本专家 98%);**DAGGER 96.7%(58/60,95% CI 89–99%),与专家持平,为最终交付**。
+**最终结论**:SmolVLA 微调 65%(零样本 0%,脚本专家 98%);**DAGGER 96.7%(58/60,95% CI 89–99%),与专家持平,为最终交付**。双任务续训(同一模型入碗+堆叠)达堆叠 73.3% / 入碗 83.3%,为第二轮交付。
 
 **改进方向(按预期收益排序)**:
 
-1. **迭代 DAGGER 第二轮**(最高把握):从 96.7% 策略再采 on-policy 重标注,补"剩余 2/60 失败"的分布,预期 98%+。
-2. **演示多样性**:随机化 HOME 起点/approach 高度;对动作加噪声并重新用 IK 重规划(DART 风格);或真人遥操作演示。
-3. **推理侧集成**:temporal ensembling(每 25 步重预测并平均)、RTC(lerobot 0.7 支持 rtc_config)。
-4. **sim2real**:本仿真已含伺服延迟/量化/间隙,实机部署路径为 LeRobot SO-101 真机配置;实机需重新采集遥操作数据微调(社区案例:199 eps/40k 步 → 实机 84%)。
+1. **双任务 DAGGER 轮**(最高把握):对堆叠采 on-policy 重标注,预期 90%+ 并修复入碗遗忘。
+2. **迭代 DAGGER 第二轮**:从 96.7% 策略再采 on-policy 重标注,补"剩余 2/60 失败"的分布,预期 98%+。
+3. **演示多样性**:随机化 HOME 起点/approach 高度;对动作加噪声并重新用 IK 重规划(DART 风格);或真人遥操作演示。
+4. **推理侧集成**:temporal ensembling(每 25 步重预测并平均)、RTC(lerobot 0.7 支持 rtc_config)。
+5. **sim2real**:本仿真已含伺服延迟/量化/间隙,实机部署路径为 LeRobot SO-101 真机配置;实机需重新采集遥操作数据微调(社区案例:199 eps/40k 步 → 实机 84%)。
 
 > 在线强化学习(GRPO / pi_RL 式流匹配 PPO)的实验已完整归档至 docs/rl-experiments.md,
 > 不纳入本报告主线。
 
 ## 附录:文件清单
 
-- smolvla_so101/env.py — Gymnasium 风格仿真环境(SimRobot 封装 + 双相机渲染)
-- smolvla_so101/record.py — 演示数据采集(多进程分片 + merge)
-- smolvla_so101/dagger.py — DAGGER 状态条件化 IK 重标注采集
+- smolvla_so101/env.py — Gymnasium 风格仿真环境(SimRobot 封装 + 双相机渲染,支持 task 0/1)
+- smolvla_so101/record.py — 演示数据采集(多进程分片 + merge,`--task pickplace|stack`)
+- smolvla_so101/dagger.py — DAGGER 状态条件化 IK 重标注采集(支持 `--task`/`--dataset`)
 - smolvla_so101/configs/smolvla_train.yaml — SFT 训练配置
 - smolvla_so101/configs/smolvla_dagger_train.yaml — DAGGER 重训配置
-- smolvla_so101/rollout.py — 检查点推理评估
-- mujoco/so101_sim2real/ — 从 so101-sim2real 抽取的仿真模块(原始 LICENSE 在内)
+- smolvla_so101/configs/smolvla_2task_train.yaml — 双任务续训配置(从 dagger-96pct-final 起训)
+- smolvla_so101/rollout.py — 检查点推理评估(`--task pickplace|stack`)
+- mujoco/so101_sim2real/ — 从 so101-sim2real 抽取的仿真模块(原始 LICENSE 在内;scene_pick_place.xml 含底座方块)
 - docs/rl-experiments.md — 在线 RL 实验档案(不属主线交付)
 
 > \* 历史训练 155 集(60,605 帧);磁盘确定性重生成数据集为 150 集/58,650 帧(150/155 通过成功率过滤),差异不影响 96.7% 交付。

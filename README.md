@@ -1,6 +1,6 @@
 # SO-101 SmolVLA
 
-**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic MuJoCo 仿真闭环(数据采集 → 模型训练 → 模型推理 → 效果评估,经 DAGGER 改进到 96.7%)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ 改进思路。**
+**在 $110 的 SO-101 机械臂上,SmolVLA 的完整实践:servo-realistic MuJoCo 仿真闭环(数据采集 → 模型训练 → 模型推理 → 效果评估,经 DAGGER 改进到 96.7%)→ 双任务扩展(一个模型同时完成入碗与堆叠,73.3% 堆叠)→ 真机全链路复现(标定 → 遥操作 → 数据采集 → 训练 → 真机推理)→ 改进思路。**
 
 <div align="center">
 
@@ -19,6 +19,7 @@
   - [方法](#sim-method)
   - [结果](#sim-results)
   - [实验观察](#sim-obs)
+  - [堆叠任务(双任务扩展)](#sim-stack)
   - [快速开始](#sim-quick)
 - [真机复现(SmolVLA 全链路)](#real)
   - [1. 环境与标定](#real-1)
@@ -45,6 +46,7 @@
   (SmolVLM2-500M 骨干 + π0 式流匹配 action expert),450M 参数,冻结视觉编码器、
   训练 VLM 文本骨干与流匹配动作专家(动作专家 ~106M),单张 RTX 3090 24GB 可训。
 - **结果**:SFT 65% → **DAGGER 96.7%**,与脚本专家 98% 持平;在线 RL 尝试已归档(未超基线)。
+- **双任务扩展**:同一场景加固定底座方块,一个模型按指令同时完成"入碗"与"堆叠"(详见[堆叠任务](#sim-stack))。
 
 <a id="sim-method"></a>
 
@@ -70,6 +72,7 @@
 | Zero-shot(base) | 0% (0/30) | 0–11% | 0% |
 | SFT 微调(155 演示*,20k 步) | 65% (39/60) | 52–76% | 70% |
 | **SFT + DAGGER** | **96.7% (58/60)** | **89–99%** | **100%** |
+| 双任务续训(堆叠任务见[下文](#sim-stack)) | 堆叠 73.3% / 入碗 83.3% | — | 49/60 / 51/60 |
 
 完整实验记录(训练曲线、失败分析、学习曲线):[docs/experiments.md](docs/experiments.md);
 详细中文报告:[docs/report.md](docs/report.md)。
@@ -110,6 +113,40 @@
 |---|---|---|---|
 | ![专家策略](docs/assets/scripted_expert_demo.gif) | ![零样本失败](docs/assets/demo_zeroshot_fail.gif) | ![SFT 失败案例](docs/assets/demo_sft_fail.gif) | ![DAGGER 成功](docs/assets/demo_success_thirdperson_2.gif) |
 
+<a id="sim-stack"></a>
+
+### 🧱 堆叠任务(双任务扩展)
+
+在同一场景中加一块**固定的底座方块**(颜色与抓取方块一致),模型按指令区分两个任务——
+一个模型、一套权重,同时完成"入碗"与"堆叠":
+
+- **任务 0**:`Pick up the cube and place it in the bowl.`(入碗,原任务)
+- **任务 1**:`Pick up the cube and stack it on top of the other cube.`(堆叠,新增)
+
+**结果**(从 DAGGER 96.7% 检查点续训 20k 步,数据集 155 集入碗 + 300 集堆叠,各评估 60 集):
+
+| 任务 | 成功率 | 95% CI | lifted 率 | 成功集距目标中位距离 |
+|---|---|---|---|---|
+| 堆叠(新增) | **73.3% (44/60)** | 61–83% | 49/60 | 6.4 mm |
+| 入碗(回归) | 83.3% (50/60) | 72–91% | 51/60 | 29.5 mm |
+
+堆叠从零到 73.3% 只用了一轮 SFT 续训;入碗较单任务 96.7% 遗忘 ~13 点(双任务微调常见,
+后续可走 DAGGER 轮恢复,本轮按计划到此为止)。
+
+**堆叠成功集**(第三视角;左:ep 20000,右:ep 20003):
+
+<p align="center">
+  <img src="docs/assets/demo_stack_success_thirdperson.gif" width="45%">
+  <img src="docs/assets/demo_stack_success_thirdperson_2.gif" width="45%">
+</p>
+
+**实现要点**:
+
+- 场景 [scene_pick_place.xml](mujoco/so101_sim2real/assets/so101/scene_pick_place.xml) 增加固定底座方块 `cube_base`(0.10, 0.10);
+- 专家策略 [pick_place.py](mujoco/so101_sim2real/pick_place.py) 复用抓取原语,新增 `run_stack`:抓取后**实测方块位姿校正放置目标**(被夹方块相对工具点滞后 ~1 cm,两段 touch-up 后落点偏差 1–2 mm),贴底座顶面留 ~4 mm 间隙松手;
+- 成功判定 [evaluation.py](mujoco/so101_sim2real/evaluation.py) 顺序无关(任一方块叠上另一块)+ 速度近零 + **夹爪已松开**(防"夹着悬空"假成功);
+- 采集/评估脚本支持 `--task stack`;检查点 `checkpoint/2task-final`。
+
 <a id="sim-quick"></a>
 
 ### ⚡ 快速开始
@@ -118,6 +155,7 @@
 # 环境:conda env so101_sim 已包含 lerobot 0.7.1 + mujoco 4.1 + torch 2.11(cu128)
 source /home/root123/software/miniforge3/etc/profile.d/conda.sh && conda activate so101_sim
 cd source
+# 注意:data/ 已存在同名数据集时,采集/合并命令会报 FileExistsError,先删除或换 --name 再跑
 
 # 0. 数据(推理与训练均需,确定性可再生成;首次运行先执行第 2 步采集)
 #    第 1 步推理依赖 data/so101-pickplace-sim 提供 feature 元信息
@@ -141,6 +179,21 @@ lerobot-edit-dataset --new_repo_id so101-pickplace-sim-dagger \
   --operation.repo_ids "['so101-pickplace-sim', 'so101-pickplace-dagger']" \
   --operation.roots "['../data/so101-pickplace-sim', '../data/so101-pickplace-dagger']"
 lerobot-train --config_path smolvla_so101/configs/smolvla_dagger_train.yaml
+
+# 5. 双任务(入碗 + 堆叠):采集 → 合并 → 从 DAGGER 检查点续训 → 评估
+python -m smolvla_so101.record --episodes 160 --workers 8 --seed 0 --name so101-pickplace-v2
+python -m smolvla_so101.record --episodes 300 --workers 8 --seed 0 --name so101-pickplace-stack --task stack
+lerobot-edit-dataset --new_repo_id so101-pickplace-2task \
+  --new_root ../data/so101-pickplace-2task \
+  --operation.type merge \
+  --operation.repo_ids "['so101-pickplace-v2', 'so101-pickplace-stack']" \
+  --operation.roots "['../data/so101-pickplace-v2', '../data/so101-pickplace-stack']"
+CUDA_VISIBLE_DEVICES=1 lerobot-train --config_path smolvla_so101/configs/smolvla_2task_train.yaml
+# 评估(堆叠 / 入碗各 60 集)
+python -m smolvla_so101.rollout --checkpoint ../checkpoint/2task-final \
+  --dataset ../data/so101-pickplace-2task --episodes 60 --record-videos 5 --task stack --tag demo
+python -m smolvla_so101.rollout --checkpoint ../checkpoint/2task-final \
+  --dataset ../data/so101-pickplace-2task --episodes 60 --record-videos 5 --task pickplace --tag demo
 ```
 
 <a id="real"></a>
@@ -353,7 +406,9 @@ lerobot-rollout \
    advantage-weighted / ART 更新。
 3. **域随机化 sim2real**:把 mujoco/so101_sim2real 的 randomization 组件接进采集管线,
    缩小 sim2real 差距,支撑仿真策略迁移到真机。
-4. **多任务扩展**:canonical 指令 + 多任务混合训练,提升指令跟随与组合泛化。
+4. **多任务扩展(已部分实施)**:canonical 指令双任务(入碗 + 堆叠)已交付——堆叠 73.3% / 入碗 83.3%,
+   见[堆叠任务](#sim-stack);后续方向:颜色泛化、三任务扩展、组合泛化(拾取 → 堆叠 → 入碗)、
+   以及用 DAGGER 轮修复入碗遗忘。
 
 <a id="structure"></a>
 
@@ -366,7 +421,7 @@ so101_vla/
 ├── source/                    # 代码
 │   ├── model/smolvla/         #   SmolVLA 模型代码(从 lerobot 0.7.1 抽取的可读副本)
 │   └── smolvla_so101/         #   管线包:env / record / dagger / rollout + 训练配置
-├── checkpoint/                # 权重(实体目录,sft-65pct 与 dagger-96pct-final)
+├── checkpoint/                # 权重(实体目录:sft-65pct / dagger-96pct-final / 2task-final)
 ├── mujoco/                    # MuJoCo 环境(servo-realistic 孪生代码 + 场景 XML/网格)
 ├── docs/                      # 参考文档 + 实验结果 + README 图片素材
 │   ├── setup.md              #   环境搭建与已知坑
@@ -379,7 +434,8 @@ so101_vla/
 ```
 
 > 说明:训练产物(outputs/)与评估输出(results/)不随仓库保留;实验结果数字与关键图已归档在
-> docs/ 与 README。数据集由 source/smolvla_so101/record.py、dagger.py 确定性再生成。
+> docs/ 与 README。数据集由 source/smolvla_so101/record.py、dagger.py 确定性再生成,
+> 仓库数据目录保留合并后的最终数据集(so101-pickplace-sim、so101-pickplace-2task)。
 
 <a id="refs"></a>
 

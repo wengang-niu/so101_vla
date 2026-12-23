@@ -12,6 +12,16 @@
 | SFT 微调(155 演示*,20k 步) | 65% (39/60) | 52–76% | 34.5 mm(p90 213 mm) | 70% |
 | **SFT + DAGGER(300 集重标注,15k 步)** | **96.7% (58/60)** | **89–99%** | **30.9 mm(p90 38 mm)** | **100%** |
 
+**双任务续训**(从 dagger-96pct-final,455 集 = 155 入碗 + 300 堆叠,20k 步,各 60 集评估):
+
+| 任务 | 成功率 | 95% CI | 成功集距目标中位距离 | lifted 率 |
+|---|---|---|---|---|
+| 堆叠(新增) | 73.3% (44/60) | 61–83% | 6.4 mm | 49/60 |
+| 入碗(回归) | 83.3% (50/60) | 72–91% | 29.5 mm | 51/60 |
+
+5k 步快评堆叠即达 4/5;终态失败分布:堆叠 16 个失败中 11 个"从未抓起"、5 个"抓起后放置失败",
+与单任务 SFT 65% 时的失败模式同源(分布偏移),DAGGER 轮是既定恢复配方(本轮按计划未执行)。
+
 ![学习曲线](assets/learning_curve.png)
 
 ## SFT 训练曲线(每 2k 步末值 loss)
@@ -32,8 +42,10 @@
 |---|---|
 | SFT 数据集 | 155 集* / 60,605 帧 @ 50 Hz(开环脚本演示,仅保留成功) |
 | DAGGER 数据集 | 300 集 / 113,025 帧(状态条件化 IK 重标注,成败全保留) |
+| 双任务数据集 | 455 集 / 182,405 帧(入碗 155 + 堆叠 300,脚本演示全成功保留) |
 | SFT 训练 | 20k 步 × batch 32,3h25m,显存 7.4GB / 24GB |
 | DAGGER 重训 | 15k 步 × batch 32,3h10m |
+| 双任务续训 | 20k 步 × batch 32,4h19m,从 dagger-96pct-final 起训(GPU 1) |
 | 硬件 | RTX 3090 24GB · lerobot 0.7.1 · mujoco 4.1 |
 
 ## 演示
@@ -41,6 +53,8 @@
 | 文件 | 内容 |
 |---|---|
 | [demo_success_thirdperson.gif](assets/demo_success_thirdperson.gif) | DAGGER 策略成功集(第三视角 showcase 相机) |
+| [demo_stack_success_thirdperson.gif](assets/demo_stack_success_thirdperson.gif) | 双任务模型堆叠成功集(第三视角,ep 20000) |
+| [demo_stack_success_thirdperson_2.gif](assets/demo_stack_success_thirdperson_2.gif) | 双任务模型堆叠成功集(第三视角,ep 20003) |
 | [scripted_expert_demo.gif](assets/scripted_expert_demo.gif) | 脚本专家演示(上游仓库) |
 | [preview_start/grasp/place/done.png](assets/preview_start.png) | 成功集关键帧:起点 → 抓取 → 转移 → 完成 |
 
