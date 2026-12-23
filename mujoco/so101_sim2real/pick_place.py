@@ -30,6 +30,9 @@ class PickPlaceConfig:
     grasp_height: float = 0.010
     """Tool-tip height during the grasp [m] (cube centre is at 0.0125)."""
     place_height: float = 0.06
+    stack_place_height: float = 0.039
+    """堆叠放置时的工具尖高度 [m]:夹持时方块底面 ≈ 工具尖 −0.010 m,
+    底座顶面 0.025 m → 0.039 m 时底面 0.029 m,留 ~4 mm 下落间隙。"""
     gripper_open: float = 0.9
     gripper_closed: float = -0.15
     """Commanded closed position; deliberately past contact so the servo squeezes."""
@@ -161,12 +164,12 @@ class ScriptedPickPlace:
         return above
 
     # -------------------------------------------------------------- episode
-    def run(self, cube_pos: NDArray[np.float64], cube_yaw: float, bowl_pos: NDArray[np.float64]) -> None:
+    def _grasp(self, cube_pos: NDArray[np.float64], cube_yaw: float) -> float:
+        """抓起方块并抬升回 hover 点,返回抓取 roll。行为与原 run() 完全一致。"""
         c = self.cfg
         roll = grasp_roll(cube_pos, cube_yaw)
         above = np.array([cube_pos[0], cube_pos[1], cube_pos[2] + c.hover_height])
         grasp = np.array([cube_pos[0], cube_pos[1], c.grasp_height])
-        over_bowl = np.array([bowl_pos[0], bowl_pos[1], c.place_height])
         via = np.array([0.0, 0.0, c.via_clearance])
 
         # Open while still far from the cube: an opening jaw sweeping past a
@@ -184,10 +187,52 @@ class ScriptedPickPlace:
         self.set_gripper(c.gripper_closed, c.grip_time)
         self.hold(0.2)
         self.move_linear(hover, roll, c.gripper_closed, c.descend_time)
-        self.move_to(over_bowl + via, 0.0, c.gripper_closed, c.move_time, strict=False)
-        self.move_linear(over_bowl, 0.0, c.gripper_closed, 0.4)
+        return roll
+
+    def _place(self, over: NDArray[np.float64], roll: float, retreat_dz: float = 0.03) -> None:
+        """从抓取态移动到目标上方、松开、小幅回退并静置。"""
+        c = self.cfg
+        via = np.array([0.0, 0.0, c.via_clearance])
+        self.move_to(over + via, roll, c.gripper_closed, c.move_time, strict=False)
+        self.move_linear(over, roll, c.gripper_closed, 0.4)
         self.set_gripper(c.gripper_open, c.grip_time)
-        self.move_linear(over_bowl + [0, 0, 0.03], 0.0, c.gripper_open, c.descend_time)
+        self.move_linear(over + [0, 0, retreat_dz], roll, c.gripper_open, c.descend_time)
+        self.hold(c.settle_time)
+
+    def run(self, cube_pos: NDArray[np.float64], cube_yaw: float, bowl_pos: NDArray[np.float64]) -> None:
+        roll = self._grasp(cube_pos, cube_yaw)
+        over_bowl = np.array([bowl_pos[0], bowl_pos[1], self.cfg.place_height])
+        self._place(over_bowl, 0.0)
+
+    def run_stack(self, cube_pos: NDArray[np.float64], cube_yaw: float, base_pos: NDArray[np.float64]) -> None:
+        """堆叠:抓起方块后移到底座正上方、留 ~4 mm 下落间隙松手。
+
+        被夹方块相对工具点有 ~1 cm 的滞后(夹持几何 + 搬运滑移),直接让工具点
+        对准底座会落偏;抓取后与到位后各实测一次方块 xy(仅仿真有 ground-truth
+        位姿,真机退化为开环),校正放置目标,使方块中心落在底座中心上。
+        """
+        c = self.cfg
+        roll = self._grasp(cube_pos, cube_yaw)
+        via = np.array([0.0, 0.0, c.via_clearance])
+
+        def corrected_target() -> NDArray[np.float64]:
+            if not hasattr(self.robot, "body_pos"):  # 真机无位姿反馈,退化为开环
+                return np.asarray(base_pos)[:2].copy()
+            tip_xy = np.asarray(self.kin.fk(self.q_cmd)[0][:2])
+            cube_xy = np.asarray(self.robot.body_pos("cube")[:2])
+            delta = np.clip(cube_xy - tip_xy, -0.03, 0.03)  # 方块相对工具点的滞后
+            return np.asarray(base_pos)[:2] - delta
+
+        target_xy = corrected_target()
+        over = np.array([target_xy[0], target_xy[1], c.stack_place_height])
+        self.move_to(over + via, roll, c.gripper_closed, c.move_time, strict=False)
+        self.move_linear(over, roll, c.gripper_closed, 0.4)
+        # 到位后 touch-up:搬运过程可能再滑移,实测校正一次再下降
+        target_xy = corrected_target()
+        over2 = np.array([target_xy[0], target_xy[1], c.stack_place_height])
+        self.move_linear(over2, roll, c.gripper_closed, 0.3)
+        self.set_gripper(c.gripper_open, c.grip_time)
+        self.move_linear(over2 + [0, 0, 0.03], roll, c.gripper_open, c.descend_time)
         self.hold(c.settle_time)
 
 

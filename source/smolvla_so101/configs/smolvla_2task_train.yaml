@@ -1,0 +1,29 @@
+# SmolVLA 双任务(pick&place + 堆叠)续训配置(lerobot 0.7.1)
+# 起点:dagger-96pct-final(pick&place 终交付模型);数据集:新场景 pick 155 集 + 堆叠 ~300 集合并。
+# 运行:cd source && CUDA_VISIBLE_DEVICES=1 lerobot-train --config_path=smolvla_so101/configs/smolvla_2task_train.yaml
+dataset:
+  repo_id: so101-pickplace-2task
+  root: /home/root123/workspace/source/so101_vla/data/so101-pickplace-2task
+  video_backend: pyav
+  eval_split: 0.1
+policy:
+  path: /home/root123/workspace/source/so101_vla/checkpoint/dagger-96pct-final
+  repo_id: smolvla-so101-2task  # 上游配置带 push_to_hub=true,校验要求 repo_id 非空
+  push_to_hub: false
+  dtype: bfloat16
+  device: cuda
+rename_map:
+  observation.images.overhead: observation.images.camera1
+  observation.images.wrist: observation.images.camera2
+steps: 20000
+batch_size: 32
+num_workers: 8
+seed: 1000
+output_dir: /home/root123/workspace/source/so101_vla/outputs/train-2task
+job_name: smolvla-so101-2task
+save_freq: 2500
+log_freq: 50
+env_eval_freq: 0
+eval_steps: 1000
+trackio:
+  enable: false

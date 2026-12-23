@@ -5,6 +5,10 @@
     python -m smolvla_so101.rollout --checkpoint ../checkpoint/dagger-96pct-final \\
         --episodes 60 --seed 20000 [--record-videos 5]
 
+    # 双任务模型(堆叠 / 入碗,--task stack|pickplace,结果分别写入 rollout-{task}-*.json)
+    python -m smolvla_so101.rollout --checkpoint ../checkpoint/2task-final \\
+        --dataset ../data/so101-pickplace-2task --episodes 60 --record-videos 5 --task stack --tag demo
+
     # 未微调的 base 模型(零样本基线;注意 base 的状态归一化统计来自其原训练集,仅作参考)
     python -m smolvla_so101.rollout --checkpoint lerobot/smolvla_base --episodes 30 --tag zeroshot
 """
@@ -25,9 +29,9 @@ DATA_DIR = PROJECT_ROOT / "data"
 RESULTS_DIR = PROJECT_ROOT / "results"
 DEFAULT_DATASET = DATA_DIR / "so101-pickplace-sim"
 
-TASK_TEXT = "Pick up the cube and place it in the bowl."
 MAX_EPISODE_STEPS = 1200  # 24 s @ 50 Hz,脚本策略约 11 s
 SUCCESS_HOLD_STEPS = 50  # 连续成功 1 s 提前结束
+LIFTED_Z = {0: 0.04, 1: 0.03}  # lifted 判定高度:堆叠顶层方块中心 0.0375 m,阈值取 0.03
 
 
 def resolve_checkpoint(checkpoint: str) -> Path:
@@ -108,7 +112,7 @@ def run_episode(env, policy, preprocessor, postprocessor, seed: int, record: boo
 
     for step in range(MAX_EPISODE_STEPS):
         with torch.no_grad():
-            batch = preprocessor({**to_policy_batch(obs), "task": TASK_TEXT})
+            batch = preprocessor({**to_policy_batch(obs), "task": env.task_text})
             action = policy.select_action(batch)
             action = postprocessor(action)
         action_np = extract_action(action)
@@ -120,7 +124,7 @@ def run_episode(env, policy, preprocessor, postprocessor, seed: int, record: boo
             frames.append({k: v for k, v in obs.items()})
             showcase_frames.append(env.render("showcase"))
 
-        lifted = lifted or float(env.robot.body_pos("cube")[2]) > 0.04
+        lifted = lifted or float(env.robot.body_pos("cube")[2]) > LIFTED_Z[env.task_index]
         ok, dist, cube = env.success()
         if ok:
             success_run += 1
@@ -134,7 +138,7 @@ def run_episode(env, policy, preprocessor, postprocessor, seed: int, record: boo
     info["steps"] = step + 1
     info["success"] = bool(ok)
     info["success_step"] = success_at
-    info["dist_to_bowl"] = float(dist)
+    info["dist_to_target"] = float(dist)
     info["cube_final"] = [float(x) for x in cube]
     info["lifted"] = bool(lifted)
     return frames, showcase_frames, info
@@ -183,8 +187,13 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=60)
     parser.add_argument("--seed", type=int, default=20_000)
     parser.add_argument("--record-videos", type=int, default=5, help="录制前 N 条 rollout 视频")
+    parser.add_argument("--task", type=str, default="pickplace", choices=["pickplace", "stack"],
+                        help="评估任务:pickplace=入碗(0),stack=堆叠(1)")
     parser.add_argument("--tag", type=str, default=None, help="结果文件名后缀")
     args = parser.parse_args()
+
+    task_index = 0 if args.task == "pickplace" else 1
+    task_tag = "pickplace" if task_index == 0 else "stack"
 
     dataset_root = Path(args.dataset)
     if not dataset_root.exists():
@@ -208,13 +217,13 @@ def main() -> None:
     video_dir.mkdir(exist_ok=True)
 
     tag = f"-{args.tag}" if args.tag else ""
-    out = RESULTS_DIR / f"rollout{tag}.json"
+    out = RESULTS_DIR / f"rollout-{task_tag}{tag}.json"
     # 已有结果文件则从中恢复已完成的部分(训练中多次评估时便于追加)
     results: list[dict] = []
     if out.exists():
         results = json.loads(out.read_text()).get("episodes", [])
 
-    env = So101PickPlaceEnv(seed=args.seed)
+    env = So101PickPlaceEnv(seed=args.seed, task_index=task_index)
     t_start = time.time()
     for i in range(args.episodes):
         if i < len(results):
@@ -232,21 +241,22 @@ def main() -> None:
             frames, showcase_frames = [], []
         if record and frames:
             try:
-                save_video(frames, video_dir / f"rollout{tag}-{i:03d}.mp4")
-                save_video_showcase(showcase_frames, video_dir / f"rollout{tag}-{i:03d}_showcase.mp4")
+                save_video(frames, video_dir / f"rollout-{task_tag}{tag}-{i:03d}.mp4")
+                save_video_showcase(showcase_frames, video_dir / f"rollout-{task_tag}{tag}-{i:03d}_showcase.mp4")
             except Exception as e:
                 print(f"  视频保存失败 ep {i}: {e}", flush=True)
         results.append(info)
         # 每集落盘,避免整轮结果丢失
-        dists = [r.get("dist_to_bowl", float("nan")) for r in results]
+        dists = [r.get("dist_to_target", float("nan")) for r in results]
         n_success = sum(1 for r in results if r.get("success"))
         summary = {
             "checkpoint": args.checkpoint,
+            "task": task_tag,
             "n_episodes": len(results),
             "success": n_success,
             "success_rate": n_success / max(1, len(results)),
-            "dist_to_bowl_median_mm": float(np.nanmedian(dists) * 1000),
-            "dist_to_bowl_p90_mm": float(np.nanpercentile(dists, 90) * 1000),
+            "dist_to_target_median_mm": float(np.nanmedian(dists) * 1000),
+            "dist_to_target_p90_mm": float(np.nanpercentile(dists, 90) * 1000),
             "mean_steps": float(np.mean([r.get("steps", 0) for r in results])),
             "elapsed_s": float(time.time() - t_start),
             "episodes": results,
@@ -254,7 +264,7 @@ def main() -> None:
         out.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
         print(
             f"[{i+1}/{args.episodes}] success={info.get('success')} steps={info.get('steps')} "
-            f"dist={info.get('dist_to_bowl', float('nan'))*1000:.0f}mm ({time.time()-t_start:.0f}s)",
+            f"dist={info.get('dist_to_target', float('nan'))*1000:.0f}mm ({time.time()-t_start:.0f}s)",
             flush=True,
         )
     env.close()

@@ -1,7 +1,8 @@
-"""SO-101 方块→碗 pick-and-place Gymnasium 风格环境(servo-realistic 仿真)。
+"""SO-101 双任务(方块→碗 / 方块→方块堆叠)Gymnasium 风格环境(servo-realistic 仿真)。
 
-观测: observation.state(6 维弧度,量化编码器视角)+ 两路 RGB 图像(overhead / wrist)。
-动作: action(6 维弧度,绝对关节目标,gripper 为第 6 维)。
+任务由 task_index 区分(0=入碗,1=堆叠),场景共用(碗 + 随机方块 + 固定底座方块),
+指令文本见 TASK_TEXTS。观测: observation.state(6 维弧度,量化编码器视角)+ 两路 RGB 图像
+(overhead / wrist)。动作: action(6 维弧度,绝对关节目标,gripper 为第 6 维)。
 控制频率 50 Hz,物理步长 0.002 s,伺服模型含 10 ms 延迟、4096 tick 量化、
 死区、齿轮间隙与力矩饱和(与真机 Feetech STS3215 一致)。
 """
@@ -12,7 +13,7 @@ import mujoco
 from pathlib import Path
 import numpy as np
 
-from so101_sim2real.evaluation import BOWL_POS, check_success
+from so101_sim2real.evaluation import BASE_CUBE_POS, BOWL_POS, check_stack_success, check_success
 from so101_sim2real.kinematics import Kinematics
 from so101_sim2real.robot import JOINT_NAMES
 from so101_sim2real.sim import SimRobot
@@ -30,6 +31,8 @@ CUBE_Y_RANGE = (0.04, 0.16)
 CUBE_HALF = 0.0125
 
 TASK_TEXT = "Pick up the cube and place it in the bowl."
+TASK_TEXT_STACK = "Pick up the cube and stack it on top of the other cube."
+TASK_TEXTS = (TASK_TEXT, TASK_TEXT_STACK)
 
 
 class So101PickPlaceEnv:
@@ -41,7 +44,10 @@ class So101PickPlaceEnv:
         overhead_size: tuple[int, int] = (640, 480),
         wrist_size: tuple[int, int] = (320, 240),
         home_q: np.ndarray = HOME_Q,
+        task_index: int = 0,
     ) -> None:
+        assert task_index in (0, 1), f"task_index must be 0 (bowl) or 1 (stack), got {task_index}"
+        self.task_index = task_index
         self.rng = np.random.default_rng(seed)
         self.robot = SimRobot()
         self.kin = Kinematics(self.robot.model)
@@ -68,11 +74,12 @@ class So101PickPlaceEnv:
         q: np.ndarray | None = None,
         render: bool = True,
     ) -> dict:
-        """重置环境:碗固定、手臂回 HOME、方块随机(或指定)放置,静置 0.3 s。
+        """重置环境:碗与底座方块固定、手臂回 HOME、方块随机(或指定)放置,静置 0.3 s。
 
         render=False 时跳过相机渲染(RL 训练 rollout 的物理 tick 用,省 50 倍渲染开销)。
         """
         self.robot.set_fixed_body_pos("bowl", BOWL_POS)
+        self.robot.set_fixed_body_pos("cube_base", BASE_CUBE_POS)
         self.robot.reset(self.home_q if q is None else np.asarray(q, dtype=np.float64))
         if cube_pos is None:
             cube_pos = np.array(
@@ -124,9 +131,16 @@ class So101PickPlaceEnv:
 
     # ---------------------------------------------------------------- metrics
     def success(self) -> tuple[bool, float, np.ndarray]:
-        """方块静止于碗内(内壁半径内且低于碗沿)。"""
-        ok, dist, cube = check_success(self.robot, BOWL_POS)
+        """按任务判定成功:0 = 方块落入碗内;1 = 任一方块静止叠在另一方块上。"""
+        if self.task_index == 0:
+            ok, dist, cube = check_success(self.robot, BOWL_POS)
+        else:
+            ok, dist, cube = check_stack_success(self.robot)
         return bool(ok), float(dist), cube
+
+    @property
+    def task_text(self) -> str:
+        return TASK_TEXTS[self.task_index]
 
     @property
     def time(self) -> float:

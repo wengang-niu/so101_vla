@@ -8,6 +8,9 @@
 
 用法:
     python -m smolvla_so101.dagger --episodes 300 --workers 2 --seed 0
+    python -m smolvla_so101.dagger --episodes 300 --workers 2 --seed 0 \\
+        --name so101-pickplace-stack-dagger --task stack \\
+        --checkpoint ../checkpoint/2task-final --dataset ../data/so101-pickplace-2task
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]  # 包位于 source/smolvla_s
 DATA_DIR = PROJECT_ROOT / "data"
 
 CHUNK_TASK = "Pick up the cube and place it in the bowl."
+CHUNK_TASK_STACK = "Pick up the cube and stack it on top of the other cube."
 MAX_FRAMES_PER_EP = 500  # 专家长度 ~391 + 裕量
 SUCCESS_HOLD_STEPS = 50
 
@@ -42,9 +46,9 @@ RENAME_MAP = {
 }
 
 
-def _worker_entry(worker_idx, episode_indices, name, seed, checkpoint, result_queue):
+def _worker_entry(worker_idx, episode_indices, name, seed, checkpoint, dataset_root, task_index, result_queue):
     try:
-        stats = collect_shard(worker_idx, episode_indices, name, seed, checkpoint)
+        stats = collect_shard(worker_idx, episode_indices, name, seed, checkpoint, dataset_root, task_index)
         result_queue.put(stats)
     except Exception:
         import traceback
@@ -54,26 +58,28 @@ def _worker_entry(worker_idx, episode_indices, name, seed, checkpoint, result_qu
         raise
 
 
-def collect_shard(worker_idx, episode_indices, name, seed, checkpoint) -> dict:
+def collect_shard(worker_idx, episode_indices, name, seed, checkpoint, dataset_root, task_index) -> dict:
     from lerobot.configs.video import RGBEncoderConfig
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    from .env import CONTROL_HZ, HOME_Q, So101PickPlaceEnv
+    from .env import CONTROL_HZ, HOME_Q, So101PickPlaceEnv, TASK_TEXTS
     from .rollout import extract_action, load_policy, to_policy_batch
-    from so101_sim2real.evaluation import BOWL_POS
+    from so101_sim2real.evaluation import BASE_CUBE_POS, BOWL_POS
     from so101_sim2real.kinematics import Kinematics
     from so101_sim2real.pick_place import DOWN, PickPlaceConfig, ScriptedPickPlace
     from so101_sim2real.sim import SimRobot
+
+    chunk_task = TASK_TEXTS[task_index]
 
     shard_name = f"{name}-w{worker_idx}"
     shard_root = DATA_DIR / shard_name
     if shard_root.exists():
         raise FileExistsError(f"shard already exists: {shard_root}")
 
-    policy, preprocessor, postprocessor = load_policy(checkpoint, DATA_DIR / "so101-pickplace-sim", RENAME_MAP)
+    policy, preprocessor, postprocessor = load_policy(checkpoint, Path(dataset_root), RENAME_MAP)
     policy.eval()
 
-    env = So101PickPlaceEnv(seed=seed + worker_idx * 100_003)
+    env = So101PickPlaceEnv(seed=seed + worker_idx * 100_003, task_index=task_index)
     # 专家侧:无渲染 SimRobot + 独立 Kinematics
     expert_robot = SimRobot()
     ekin = Kinematics(expert_robot.model)
@@ -92,6 +98,7 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint) -> dict:
 
     def precompute_expert(cube_pos, cube_yaw):
         expert_robot.set_fixed_body_pos("bowl", BOWL_POS)
+        expert_robot.set_fixed_body_pos("cube_base", BASE_CUBE_POS)
         expert_robot.reset(HOME_Q)
         expert_robot.set_body_pose("cube", cube_pos, cube_yaw)
         expert_robot.wait(0.3)
@@ -105,7 +112,10 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint) -> dict:
             ps.append(ekin.fk(q)[0].copy())
 
         epolicy.on_tick = on_tick
-        epolicy.run(cube_pos, cube_yaw, BOWL_POS)
+        if task_index == 0:
+            epolicy.run(cube_pos, cube_yaw, BOWL_POS)
+        else:
+            epolicy.run_stack(cube_pos, cube_yaw, BASE_CUBE_POS)
         return np.asarray(qs), np.asarray(ps)
 
     for ep_idx in episode_indices:
@@ -132,7 +142,7 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint) -> dict:
             frames.append((obs, np.asarray(label, dtype=np.float32)))
 
             with torch.no_grad():
-                batch = preprocessor({**to_policy_batch(obs), "task": CHUNK_TASK})
+                batch = preprocessor({**to_policy_batch(obs), "task": chunk_task})
                 action = postprocessor(policy.select_action(batch))
             obs = env.step(extract_action(action))
             ok, _, _ = env.success()
@@ -150,7 +160,7 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint) -> dict:
                     "observation.images.overhead": np.asarray(f_obs["observation.images.overhead"], dtype=np.uint8),
                     "observation.images.wrist": np.asarray(f_obs["observation.images.wrist"], dtype=np.uint8),
                     "action": f_act,
-                    "task": CHUNK_TASK,
+                    "task": chunk_task,
                 }
             )
         ds.save_episode()
@@ -169,12 +179,16 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--name", type=str, default="so101-pickplace-dagger")
     parser.add_argument("--checkpoint", type=str, default="../checkpoint/sft-65pct")
+    parser.add_argument("--dataset", type=str, default=str(DATA_DIR / "so101-pickplace-sim"),
+                        help="数据集目录(提供特征与归一化元信息)")
+    parser.add_argument("--task", type=str, default="pickplace", choices=["pickplace", "stack"])
     parser.add_argument("--no-merge", action="store_true")
     args = parser.parse_args()
 
     if args.episodes < 1 or args.workers < 1:
         print("错误:--episodes 与 --workers 必须 ≥1。", file=sys.stderr)
         sys.exit(1)
+    task_index = 0 if args.task == "pickplace" else 1
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     final_root = DATA_DIR / args.name
@@ -192,7 +206,7 @@ def main() -> None:
             continue
         p = ctx.Process(
             target=_worker_entry,
-            args=(w, list(idx), args.name, args.seed, args.checkpoint, result_queue),
+            args=(w, list(idx), args.name, args.seed, args.checkpoint, args.dataset, task_index, result_queue),
         )
         p.start()
         procs.append((w, p))

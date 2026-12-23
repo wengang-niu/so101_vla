@@ -9,6 +9,8 @@
 
 用法:
     python -m smolvla_so101.record --episodes 160 --workers 8 --seed 0
+    python -m smolvla_so101.record --episodes 300 --workers 8 --seed 0 \\
+        --name so101-pickplace-stack --task stack   # 堆叠任务演示(任务 1)
 """
 
 from __future__ import annotations
@@ -33,10 +35,10 @@ FEATURES = {
 }
 
 
-def _worker_entry(worker_idx: int, episode_indices: list[int], name: str, seed: int, result_queue) -> None:
+def _worker_entry(worker_idx: int, episode_indices: list[int], name: str, seed: int, task_index: int, result_queue) -> None:
     """Process 入口:执行采集并把统计放入队列(非 daemonic,允许 lerobot 编码器再 fork)。"""
     try:
-        stats = collect_shard(worker_idx, episode_indices, name, seed)
+        stats = collect_shard(worker_idx, episode_indices, name, seed, task_index)
         result_queue.put(stats)
     except Exception:
         import traceback
@@ -46,25 +48,29 @@ def _worker_entry(worker_idx: int, episode_indices: list[int], name: str, seed: 
         raise
 
 
-def collect_shard(worker_idx: int, episode_indices: list[int], name: str, seed: int) -> dict:
+def collect_shard(worker_idx: int, episode_indices: list[int], name: str, seed: int, task_index: int) -> dict:
     """单个 worker:采集指定编号的 episodes,写入分片数据集。"""
     from lerobot.configs.video import RGBEncoderConfig
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    from .env import CONTROL_HZ, So101PickPlaceEnv, TASK_TEXT
+    from .env import CONTROL_HZ, So101PickPlaceEnv, TASK_TEXTS
+    from so101_sim2real.evaluation import BASE_CUBE_POS, BOWL_POS
     from so101_sim2real.pick_place import PickPlaceConfig, ScriptedPickPlace
     from so101_sim2real.sim import SimulationUnstableError
+
+    task_text = TASK_TEXTS[task_index]
 
     shard_name = f"{name}-w{worker_idx}"
     shard_root = DATA_DIR / shard_name
     if shard_root.exists():
         raise FileExistsError(f"shard already exists: {shard_root}")
 
-    env = So101PickPlaceEnv(seed=seed + worker_idx * 100_003)
+    env = So101PickPlaceEnv(seed=seed + worker_idx * 100_003, task_index=task_index)
     robot = env.robot
     # 开环演示(closed_loop=False):脚本策略自身的 sag 补偿段会在目标附近引入 ±0.06 rad
     # 的校正抖动,对模仿学习是无意义噪声;开环成功率与闭环持平(上游 README:98% vs 98%)。
     policy_cfg = PickPlaceConfig(closed_loop=False)
+    target_pos = BOWL_POS if task_index == 0 else BASE_CUBE_POS
 
     ds = LeRobotDataset.create(
         repo_id=shard_name,
@@ -101,7 +107,10 @@ def collect_shard(worker_idx: int, episode_indices: list[int], name: str, seed: 
         policy.on_tick = on_tick
 
         try:
-            policy.run(cube_pos, cube_yaw, np.array([0.20, -0.12, 0.0]))
+            if task_index == 0:
+                policy.run(cube_pos, cube_yaw, target_pos)
+            else:
+                policy.run_stack(cube_pos, cube_yaw, target_pos)
             ok, _, _ = env.success()
         except SimulationUnstableError:
             stats["unstable"] += 1
@@ -121,7 +130,7 @@ def collect_shard(worker_idx: int, episode_indices: list[int], name: str, seed: 
                     "observation.images.overhead": np.asarray(obs["observation.images.overhead"], dtype=np.uint8),
                     "observation.images.wrist": np.asarray(obs["observation.images.wrist"], dtype=np.uint8),
                     "action": np.asarray(action, dtype=np.float32),
-                    "task": TASK_TEXT,
+                    "task": task_text,
                 }
             )
         ds.save_episode()
@@ -139,12 +148,15 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=8, help="并行 worker 数")
     parser.add_argument("--seed", type=int, default=0, help="随机种子(episode i 用 seed+i*1e6+3)")
     parser.add_argument("--name", type=str, default="so101-pickplace-sim", help="数据集名称")
+    parser.add_argument("--task", type=str, default="pickplace", choices=["pickplace", "stack"],
+                        help="任务类型:pickplace=入碗(0),stack=堆叠(1)")
     parser.add_argument("--no-merge", action="store_true", help="只采分片,不合并")
     args = parser.parse_args()
 
     if args.episodes < 1 or args.workers < 1:
         print("错误:--episodes 与 --workers 必须 ≥1。", file=sys.stderr)
         sys.exit(1)
+    task_index = 0 if args.task == "pickplace" else 1
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     final_root = DATA_DIR / args.name
@@ -160,7 +172,7 @@ def main() -> None:
     for w, idx in enumerate(indices):
         if len(idx) == 0:
             continue
-        p = ctx.Process(target=_worker_entry, args=(w, list(idx), args.name, args.seed, result_queue))
+        p = ctx.Process(target=_worker_entry, args=(w, list(idx), args.name, args.seed, task_index, result_queue))
         p.start()
         procs.append((w, p))
     for _, p in procs:
