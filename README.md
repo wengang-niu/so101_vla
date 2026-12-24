@@ -159,6 +159,15 @@
 (已弃用白→绿);(2) 把碗零样本换成灰色后双任务同步 -13 点(模型过拟合蓝碗外观),
 故碗色保持蓝色。检查点 `checkpoint/2task-color-final`,数据集 `data/so101-pickplace-2task-color`(910 集)。
 
+**四色堆叠成功集**(第三视角,红/绿/蓝/黄各一条):
+
+<p align="center">
+  <img src="docs/assets/demo_stack_red.gif" width="23%">
+  <img src="docs/assets/demo_stack_green.gif" width="23%">
+  <img src="docs/assets/demo_stack_blue.gif" width="23%">
+  <img src="docs/assets/demo_stack_yellow.gif" width="23%">
+</p>
+
 <a id="sim-quick"></a>
 
 ### ⚡ 快速开始

@@ -66,6 +66,7 @@
 | [demo_success_thirdperson.gif](assets/demo_success_thirdperson.gif) | DAGGER 策略成功集(第三视角 showcase 相机) |
 | [demo_stack_success_thirdperson.gif](assets/demo_stack_success_thirdperson.gif) | 双任务模型堆叠成功集(第三视角,ep 20000) |
 | [demo_stack_success_thirdperson_2.gif](assets/demo_stack_success_thirdperson_2.gif) | 双任务模型堆叠成功集(第三视角,ep 20003) |
+| [demo_stack_red/green/blue/yellow.gif](assets/demo_stack_red.gif) | 颜色泛化模型四色堆叠成功集(红/绿/蓝/黄各一条) |
 | [scripted_expert_demo.gif](assets/scripted_expert_demo.gif) | 脚本专家演示(上游仓库) |
 | [preview_start/grasp/place/done.png](assets/preview_start.png) | 成功集关键帧:起点 → 抓取 → 转移 → 完成 |
 
