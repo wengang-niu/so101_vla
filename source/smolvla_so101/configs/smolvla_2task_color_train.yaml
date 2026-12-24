@@ -1,0 +1,30 @@
+# SmolVLA 双任务 + 颜色泛化续训配置(lerobot 0.7.1)
+# 起点:2task-final(堆叠 73.3% / 入碗 83.3%);数据集:旧 2task 455 集 + 彩色 455 集合并。
+# 颜色:红/绿/蓝/黄,每集顶块与底座方块随机取色(纯视觉泛化,指令与成功判定不变)。
+# 运行:cd source && CUDA_VISIBLE_DEVICES=1 lerobot-train --config_path=smolvla_so101/configs/smolvla_2task_color_train.yaml
+dataset:
+  repo_id: so101-pickplace-2task-color
+  root: /home/root123/workspace/source/so101_vla/data/so101-pickplace-2task-color
+  video_backend: pyav
+  eval_split: 0.1
+policy:
+  path: /home/root123/workspace/source/so101_vla/checkpoint/2task-final
+  repo_id: smolvla-so101-2task-color  # 上游配置带 push_to_hub=true,校验要求 repo_id 非空
+  push_to_hub: false
+  dtype: bfloat16
+  device: cuda
+rename_map:
+  observation.images.overhead: observation.images.camera1
+  observation.images.wrist: observation.images.camera2
+steps: 20000
+batch_size: 32
+num_workers: 8
+seed: 1000
+output_dir: /home/root123/workspace/source/so101_vla/outputs/train-2task-color
+job_name: smolvla-so101-2task-color
+save_freq: 2500
+log_freq: 50
+env_eval_freq: 0
+eval_steps: 1000
+trackio:
+  enable: false

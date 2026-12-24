@@ -108,6 +108,7 @@ def run_episode(env, policy, preprocessor, postprocessor, seed: int, record: boo
     lifted = False
     info: dict = {"seed": seed, "steps": 0, "success": False, "success_step": -1,
                   "cube_pos": env.cube_pos.tolist(), "cube_yaw": float(env.cube_yaw),
+                  "cube_color": env.cube_color, "base_color": env.base_color,
                   "error": None}
 
     for step in range(MAX_EPISODE_STEPS):

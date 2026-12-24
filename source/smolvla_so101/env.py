@@ -34,6 +34,15 @@ TASK_TEXT = "Pick up the cube and place it in the bowl."
 TASK_TEXT_STACK = "Pick up the cube and stack it on top of the other cube."
 TASK_TEXTS = (TASK_TEXT, TASK_TEXT_STACK)
 
+# 颜色泛化调色板(红/绿/蓝/黄):每集重置时顶块与底座方块各随机取色
+# (纯视觉变化,不影响物理与成功判定;绿替代早先的白色——白块与浅色桌面对比度过低)
+COLOR_PALETTE = {
+    "red": (0.85, 0.15, 0.15, 1.0),
+    "green": (0.15, 0.75, 0.25, 1.0),
+    "blue": (0.15, 0.35, 0.80, 1.0),
+    "yellow": (0.90, 0.80, 0.10, 1.0),
+}
+
 
 class So101PickPlaceEnv:
     """50 Hz 控制的仿真环境,观测与动作均对齐 LeRobot SO-101 约定(6 维弧度)。"""
@@ -64,6 +73,10 @@ class So101PickPlaceEnv:
         }
         self.cube_pos = np.zeros(3)
         self.cube_yaw = 0.0
+        self.cube_color = "red"
+        self.base_color = "red"
+        self._cube_gid = self.robot.model.geom("cube").id
+        self._base_gid = self.robot.model.geom("cube_base").id
         self._last_command = None
 
     # ------------------------------------------------------------------ reset
@@ -81,6 +94,11 @@ class So101PickPlaceEnv:
         self.robot.set_fixed_body_pos("bowl", BOWL_POS)
         self.robot.set_fixed_body_pos("cube_base", BASE_CUBE_POS)
         self.robot.reset(self.home_q if q is None else np.asarray(q, dtype=np.float64))
+        # 颜色泛化:顶块与底座方块各随机取一种颜色(由 env 内部 rng 驱动,确定性可复现)
+        self.cube_color = str(self.rng.choice(list(COLOR_PALETTE)))
+        self.base_color = str(self.rng.choice(list(COLOR_PALETTE)))
+        self.robot.model.geom_rgba[self._cube_gid] = COLOR_PALETTE[self.cube_color]
+        self.robot.model.geom_rgba[self._base_gid] = COLOR_PALETTE[self.base_color]
         if cube_pos is None:
             cube_pos = np.array(
                 [

@@ -27,13 +27,14 @@
 
     <body name="cube" pos="0.22 0.10 0.0125">
       <freejoint name="cube"/>
-      <geom name="cube" type="box" size="0.0125 0.0125 0.0125" mass="0.03" material="cube"
+      <!-- 颜色泛化:不设 material,由 env.reset 运行时按调色板上色 -->
+      <geom name="cube" type="box" size="0.0125 0.0125 0.0125" mass="0.03" rgba="0.85 0.15 0.15 1"
         condim="4" friction="1 0.005 0.0005" solref="0.01 1"/>
     </body>
 
     <!-- 堆叠任务的底座方块:固定在世界坐标系(任务 2 的放置目标) -->
     <body name="cube_base" pos="0.10 0.10 0.0125">
-      <geom name="cube_base" type="box" size="0.0125 0.0125 0.0125" mass="0.03" material="cube"
+      <geom name="cube_base" type="box" size="0.0125 0.0125 0.0125" mass="0.03" rgba="0.85 0.15 0.15 1"
         condim="4" friction="1 0.005 0.0005" solref="0.01 1"/>
     </body>
 
