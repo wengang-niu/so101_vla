@@ -10,6 +10,24 @@
 
 </div>
 
+<div align="center">
+
+**颜色泛化:红/绿/蓝/黄四色方块,同一模型完成堆叠(上)与入碗(下)**
+
+<img src="docs/assets/demo_stack_red.gif" width="23%">
+<img src="docs/assets/demo_stack_green.gif" width="23%">
+<img src="docs/assets/demo_stack_blue.gif" width="23%">
+<img src="docs/assets/demo_stack_yellow.gif" width="23%">
+
+<img src="docs/assets/demo_bowl_red.gif" width="23%">
+<img src="docs/assets/demo_bowl_green.gif" width="23%">
+<img src="docs/assets/demo_bowl_blue.gif" width="23%">
+<img src="docs/assets/demo_bowl_yellow.gif" width="23%">
+
+*四色堆叠与入碗成功集,第三视角。*
+
+</div>
+
 <a id="toc"></a>
 
 ## 目录
@@ -166,6 +184,15 @@
   <img src="docs/assets/demo_stack_green.gif" width="23%">
   <img src="docs/assets/demo_stack_blue.gif" width="23%">
   <img src="docs/assets/demo_stack_yellow.gif" width="23%">
+</p>
+
+**四色入碗成功集**(第三视角,红/绿/蓝/黄各一条,见页首 hero 区汇总):
+
+<p align="center">
+  <img src="docs/assets/demo_bowl_red.gif" width="23%">
+  <img src="docs/assets/demo_bowl_green.gif" width="23%">
+  <img src="docs/assets/demo_bowl_blue.gif" width="23%">
+  <img src="docs/assets/demo_bowl_yellow.gif" width="23%">
 </p>
 
 <a id="sim-quick"></a>
