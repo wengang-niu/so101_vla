@@ -53,12 +53,9 @@ def collect_shard(worker_idx: int, episode_indices: list[int], name: str, seed: 
     from lerobot.configs.video import RGBEncoderConfig
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    from .env import CONTROL_HZ, So101PickPlaceEnv, TASK_TEXTS
-    from so101_sim2real.evaluation import BASE_CUBE_POS, BOWL_POS
+    from .env import CONTROL_HZ, So101PickPlaceEnv
     from so101_sim2real.pick_place import PickPlaceConfig, ScriptedPickPlace
     from so101_sim2real.sim import SimulationUnstableError
-
-    task_text = TASK_TEXTS[task_index]
 
     shard_name = f"{name}-w{worker_idx}"
     shard_root = DATA_DIR / shard_name
@@ -70,7 +67,6 @@ def collect_shard(worker_idx: int, episode_indices: list[int], name: str, seed: 
     # 开环演示(closed_loop=False):脚本策略自身的 sag 补偿段会在目标附近引入 ±0.06 rad
     # 的校正抖动,对模仿学习是无意义噪声;开环成功率与闭环持平(上游 README:98% vs 98%)。
     policy_cfg = PickPlaceConfig(closed_loop=False)
-    target_pos = BOWL_POS if task_index == 0 else BASE_CUBE_POS
 
     ds = LeRobotDataset.create(
         repo_id=shard_name,
@@ -108,9 +104,9 @@ def collect_shard(worker_idx: int, episode_indices: list[int], name: str, seed: 
 
         try:
             if task_index == 0:
-                policy.run(cube_pos, cube_yaw, target_pos)
+                policy.run(cube_pos, cube_yaw, env.bowl_pos)
             else:
-                policy.run_stack(cube_pos, cube_yaw, target_pos)
+                policy.run_stack(cube_pos, cube_yaw, env.base_pos)
             ok, _, _ = env.success()
         except SimulationUnstableError:
             stats["unstable"] += 1
@@ -130,7 +126,7 @@ def collect_shard(worker_idx: int, episode_indices: list[int], name: str, seed: 
                     "observation.images.overhead": np.asarray(obs["observation.images.overhead"], dtype=np.uint8),
                     "observation.images.wrist": np.asarray(obs["observation.images.wrist"], dtype=np.uint8),
                     "action": np.asarray(action, dtype=np.float32),
-                    "task": task_text,
+                    "task": env.instruction,
                 }
             )
         ds.save_episode()

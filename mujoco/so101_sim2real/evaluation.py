@@ -43,22 +43,32 @@ def _cube_speed(robot: SimRobot) -> float:
     return float(np.linalg.norm(robot.data.joint("cube").qvel))
 
 
+def _base_speed(robot: SimRobot) -> float:
+    """底座方块 free joint 的 6 维 qvel 范数。"""
+    return float(np.linalg.norm(robot.data.joint("cube_base").qvel))
+
+
 def check_stack_success(robot: SimRobot) -> tuple[bool, float, np.ndarray]:
-    """顺序无关的堆叠判定:任一方块静止落在另一方块正上方(中心距 <2cm、
-    上层高度在 0.03–0.045 m、下层贴桌、夹爪已松开、速度近零),
-    返回 (ok, 两方块中心 xy 距离, 上层方块位置)。"""
+    """顺序特定 + 颜色严格的堆叠判定:顶块 cube(=指令中的 cube_color)必须叠在
+    底座 cube_base(=指令中的 base_color)正上方。反序(底座叠顶块)或错色即失败。
+    条件:中心距 <2cm、顶块高度 0.03–0.045 m、底座贴桌、两块速度近零、夹爪已松开。
+    返回 (ok, 两方块中心 xy 距离, 顶块位置)。"""
     top = robot.body_pos("cube")
     base = robot.body_pos("cube_base")
     speed = _cube_speed(robot)
+    base_speed = _base_speed(robot)
     # 夹爪已松开(编码器 > 0.4 rad):排除"夹着方块悬在底座上方"的假成功
     gripper_open = bool(robot.read_joint_positions()[5] > 0.4)
-    best_d = float("inf")
-    for a, b in ((top, base), (base, top)):
-        d = float(np.linalg.norm(a[:2] - b[:2]))
-        best_d = min(best_d, d)
-        if d < 0.020 and 0.030 < a[2] < 0.045 and b[2] < 0.020 and speed < 0.05 and gripper_open:
-            return True, d, a
-    return False, best_d, top
+    d = float(np.linalg.norm(top[:2] - base[:2]))
+    ok = (
+        d < 0.020
+        and 0.030 < top[2] < 0.045
+        and base[2] < 0.020
+        and speed < 0.05
+        and base_speed < 0.05
+        and gripper_open
+    )
+    return ok, d, top
 
 
 def run_episode(

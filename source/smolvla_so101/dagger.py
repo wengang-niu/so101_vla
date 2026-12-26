@@ -28,8 +28,6 @@ import torch
 PROJECT_ROOT = Path(__file__).resolve().parents[2]  # 包位于 source/smolvla_so101,仓库根在上级两级
 DATA_DIR = PROJECT_ROOT / "data"
 
-CHUNK_TASK = "Pick up the cube and place it in the bowl."
-CHUNK_TASK_STACK = "Pick up the cube and stack it on top of the other cube."
 MAX_FRAMES_PER_EP = 500  # 专家长度 ~391 + 裕量
 SUCCESS_HOLD_STEPS = 50
 
@@ -62,14 +60,11 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint, dataset_r
     from lerobot.configs.video import RGBEncoderConfig
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    from .env import CONTROL_HZ, HOME_Q, So101PickPlaceEnv, TASK_TEXTS
+    from .env import CONTROL_HZ, HOME_Q, So101PickPlaceEnv
     from .rollout import extract_action, load_policy, to_policy_batch
-    from so101_sim2real.evaluation import BASE_CUBE_POS, BOWL_POS
     from so101_sim2real.kinematics import Kinematics
     from so101_sim2real.pick_place import DOWN, PickPlaceConfig, ScriptedPickPlace
     from so101_sim2real.sim import SimRobot
-
-    chunk_task = TASK_TEXTS[task_index]
 
     shard_name = f"{name}-w{worker_idx}"
     shard_root = DATA_DIR / shard_name
@@ -96,10 +91,10 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint, dataset_r
 
     stats = {"requested": len(episode_indices), "kept": 0, "crashed": 0}
 
-    def precompute_expert(cube_pos, cube_yaw):
-        expert_robot.set_fixed_body_pos("bowl", BOWL_POS)
-        expert_robot.set_fixed_body_pos("cube_base", BASE_CUBE_POS)
+    def precompute_expert(cube_pos, cube_yaw, base_pos, base_yaw, bowl_pos):
+        expert_robot.set_fixed_body_pos("bowl", bowl_pos)
         expert_robot.reset(HOME_Q)
+        expert_robot.set_body_pose("cube_base", base_pos, base_yaw)
         expert_robot.set_body_pose("cube", cube_pos, cube_yaw)
         expert_robot.wait(0.3)
         epolicy = ScriptedPickPlace(expert_robot, ekin, PickPlaceConfig(closed_loop=False))
@@ -113,20 +108,24 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint, dataset_r
 
         epolicy.on_tick = on_tick
         if task_index == 0:
-            epolicy.run(cube_pos, cube_yaw, BOWL_POS)
+            epolicy.run(cube_pos, cube_yaw, bowl_pos)
         else:
-            epolicy.run_stack(cube_pos, cube_yaw, BASE_CUBE_POS)
+            epolicy.run_stack(cube_pos, cube_yaw, base_pos)
         return np.asarray(qs), np.asarray(ps)
 
     for ep_idx in episode_indices:
         rng = np.random.default_rng(seed + ep_idx * 1_000_003)
         cube_pos = np.array([rng.uniform(0.17, 0.27), rng.uniform(0.04, 0.16), 0.0125])
         cube_yaw = float(rng.uniform(-np.pi, np.pi))
+        base_pos = np.array([rng.uniform(0.07, 0.14), rng.uniform(0.06, 0.14), 0.0125])
+        base_yaw = float(rng.uniform(-np.pi, np.pi))
+        bowl_pos = np.array([rng.uniform(0.18, 0.22), rng.uniform(-0.14, -0.10), 0.0])
 
-        qs, ps = precompute_expert(cube_pos, cube_yaw)
+        qs, ps = precompute_expert(cube_pos, cube_yaw, base_pos, base_yaw, bowl_pos)
         T = len(qs)
 
-        obs = env.reset(cube_pos=cube_pos, cube_yaw=cube_yaw)
+        obs = env.reset(cube_pos=cube_pos, cube_yaw=cube_yaw,
+                        base_pos=base_pos, base_yaw=base_yaw, bowl_pos=bowl_pos)
         policy.reset()
         frames: list[tuple[dict, np.ndarray]] = []
         success_run = 0
@@ -142,7 +141,7 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint, dataset_r
             frames.append((obs, np.asarray(label, dtype=np.float32)))
 
             with torch.no_grad():
-                batch = preprocessor({**to_policy_batch(obs), "task": chunk_task})
+                batch = preprocessor({**to_policy_batch(obs), "task": env.instruction})
                 action = postprocessor(policy.select_action(batch))
             obs = env.step(extract_action(action))
             ok, _, _ = env.success()
@@ -160,7 +159,7 @@ def collect_shard(worker_idx, episode_indices, name, seed, checkpoint, dataset_r
                     "observation.images.overhead": np.asarray(f_obs["observation.images.overhead"], dtype=np.uint8),
                     "observation.images.wrist": np.asarray(f_obs["observation.images.wrist"], dtype=np.uint8),
                     "action": f_act,
-                    "task": chunk_task,
+                    "task": env.instruction,
                 }
             )
         ds.save_episode()

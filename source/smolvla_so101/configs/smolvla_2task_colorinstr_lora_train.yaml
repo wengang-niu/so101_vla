@@ -1,0 +1,44 @@
+# SmolVLA 视觉编码器 LoRA 训练配置(lerobot 0.7.1 + peft 0.22)
+# 治堆叠"随机底座精确定位"瓶颈:冻结 SigLIP 基座,旁路 LoRA 适配视觉;动作专家+投影全训。
+# 起点:colorinstr 040000(已具颜色指令任务技能);数据:so101-pickplace-2task-colorinstr(660 集)。
+# 运行:cd source && CUDA_VISIBLE_DEVICES=1 lerobot-train --config_path=smolvla_so101/configs/smolvla_2task_colorinstr_lora_train.yaml
+dataset:
+  repo_id: so101-pickplace-2task-colorinstr
+  root: /home/root123/workspace/source/so101_vla/data/so101-pickplace-2task-colorinstr
+  video_backend: pyav
+  eval_split: 0.1
+policy:
+  path: /home/root123/workspace/source/so101_vla/outputs/train-2task-colorinstr/checkpoints/040000/pretrained_model
+  repo_id: smolvla-so101-2task-colorinstr-lora
+  push_to_hub: false
+  dtype: bfloat16
+  device: cuda
+rename_map:
+  observation.images.overhead: observation.images.camera1
+  observation.images.wrist: observation.images.camera2
+peft:
+  method_type: LORA
+  r: 16
+  lora_alpha: 32
+  # SigLIP 视觉层注入 LoRA(attention 全投影 + MLP)
+  target_modules: "model\\.vlm_with_expert\\.vlm\\.model\\.vision_model.*\\.(q_proj|k_proj|v_proj|o_proj|fc1|fc2)"
+  # 动作专家 + 投影层全量训练(modules_to_save,peft 0.22 用子串匹配而非正则)
+  full_training_modules:
+    - "lm_expert"
+    - "state_proj"
+    - "action_in_proj"
+    - "action_out_proj"
+    - "action_time_mlp_in"
+    - "action_time_mlp_out"
+steps: 40000
+batch_size: 16
+num_workers: 8
+seed: 1000
+output_dir: /home/root123/workspace/source/so101_vla/outputs/train-2task-colorinstr-lora
+job_name: smolvla-so101-2task-colorinstr-lora
+save_freq: 5000
+log_freq: 50
+env_eval_freq: 0
+eval_steps: 1000
+trackio:
+  enable: false
