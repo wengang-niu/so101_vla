@@ -8,7 +8,7 @@
 | `sft-65pct` | 65% | lerobot/smolvla_base 在 155 集演示上微调 20k 步 |
 | `2task-final` | 堆叠 73.3% / 入碗 83.3% | 双任务续训:从 dagger-96pct-final 起训 20k 步,数据集 455 集(入碗 155 + 堆叠 300) |
 | `2task-color-final` | 堆叠 63.3% / 入碗 78.3% | 颜色泛化:从 2task-final 起训 20k 步,910 集(455 旧 + 455 四色随机,红/绿/蓝/黄) |
-| `2task-colorinstr-lora-final` | **堆叠 78.3% / 入碗 83.3%** | 颜色条件指令 + 视觉编码器 LoRA:从 smolvla_base 起训 40k 步(batch 16),660 集;PEFT 适配器格式 |
+| `2task-colorinstr-lora-final` | **堆叠 78.3% / 入碗 83.3%** | 颜色条件指令 + 视觉编码器 LoRA:从 smolvla_base 起训 40k 步(batch 16),660 集;训练产物为 PEFT 适配器,归档前已合并为全量权重(自包含) |
 
 > 历史训练用 155 集(60,605 帧);磁盘的确定性重生成数据集为 150 集/58,650 帧。
 > DAGGER 中间数据(300 集重标注 + 455 集合并)不在仓库,可经

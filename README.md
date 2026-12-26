@@ -191,7 +191,7 @@ it on top of the {蓝} cube",堆叠 12 组合、入碗 4 色,两方块强制异�
 
 随机布局 + 四色这个更难的任务在 LoRA 视觉适配后**反超固定布局基线**;按颜色分解(堆叠):
 蓝 78%、黄 86%、绿 85%、红 67%——蓝色天花板同步打破。检查点 `checkpoint/2task-colorinstr-lora-final`
-(PEFT 适配器格式),数据集 `data/so101-pickplace-2task-colorinstr`(660 集)。训练起点
+(训练产物为 PEFT 适配器,归档时已合并为全量权重),数据集 `data/so101-pickplace-2task-colorinstr`(660 集)。训练起点
 `lerobot/smolvla_base`,40k 步,batch 16(视觉反向传播激活受限)。
 
 **四色堆叠成功集**(第三视角,红/绿/蓝/黄各一条):

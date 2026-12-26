@@ -172,7 +172,7 @@ of the {蓝} cube",堆叠 12 组合/入碗 4 色,两方块强制异色),成功�
 (2.5cm)的**空间精确定位**,而非颜色分辨。给 SigLIP 视觉编码器注入 LoRA(r=16,attention 全投影
 + MLP,动作专家与投影层全训,~102M 可训)后瓶颈被打破:随机布局+四色反超固定布局基线,四色分解
 (堆叠)蓝 78%/黄 86%/绿 85%/红 67%——蓝色天花板同步消除。检查点
-`checkpoint/2task-colorinstr-lora-final`(PEFT 适配器格式),数据集
+`checkpoint/2task-colorinstr-lora-final`(训练产物为 PEFT 适配器,归档时已合并为全量权重),数据集
 `data/so101-pickplace-2task-colorinstr`(660 集)。
 
 ## 6. 结论与改进方向
