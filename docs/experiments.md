@@ -44,6 +44,15 @@
 "随机底座精确定位"(lifted 80% 但放置仅 38%);LoRA(r=16,attention+MLP)注入 SigLIP 后打破瓶颈,
 四色分解(堆叠):蓝 78%/黄 86%/绿 85%/红 67%。检查点 `checkpoint/2task-colorinstr-lora-final`。
 
+**DAGGER 轮**(最终交付,LoRA 模型 on-policy 采 500 集专家重标注,1160 集续训 10k 步 batch 64):
+
+| 任务 | +视觉 LoRA | +DAGGER 10k | 论文真机 |
+|---|---|---|---|
+| 堆叠 | 78.3% | **90.0% (54/60)** | 90% |
+| 入碗 | 83.3% | **98.3% (59/60)** | 75% |
+
+两任务 lifted 均 60/60(100%),"放偏"失败模式根治;堆叠追平论文,入碗创项目新高。
+
 ![学习曲线](assets/learning_curve.png)
 
 ## SFT 训练曲线(每 2k 步末值 loss)

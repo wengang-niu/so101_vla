@@ -175,6 +175,20 @@ of the {蓝} cube",堆叠 12 组合/入碗 4 色,两方块强制异色),成功�
 `checkpoint/2task-colorinstr-lora-final`(训练产物为 PEFT 适配器,归档时已合并为全量权重),数据集
 `data/so101-pickplace-2task-colorinstr`(660 集)。
 
+### DAGGER 轮(最终交付)
+
+LoRA 模型 on-policy 采 500 集(堆叠 300 + 入碗 200)专家状态条件化 IK 重标注("放偏"失败集正是
+其目标),与原 660 集合并(1160 集),续训 10k 步(batch 64,无 peft):
+
+| 任务 | +视觉 LoRA | +DAGGER 10k | 论文真机 |
+|---|---|---|---|
+| 堆叠 | 78.3% | **90.0% (54/60)** | 90% |
+| 入碗 | 83.3% | **98.3% (59/60)** | 75% |
+
+两任务 lifted 均 60/60(100%),"放偏最后一厘米"被根治——与单任务 DAGGER 治"从未抓起"同款配方。
+堆叠追平论文真机水平,入碗创项目新高(超过单任务 DAGGER 96.7%)。检查点
+`checkpoint/2task-colorinstr-dagger-final`,数据集 `data/so101-pickplace-2task-colorinstr-dagger`(1160 集)。
+
 ## 6. 结论与改进方向
 
 ### DAGGER(对标 ACT-2 恢复循环)
