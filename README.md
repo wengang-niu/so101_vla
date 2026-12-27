@@ -12,17 +12,15 @@
 
 <div align="center">
 
-**颜色泛化:红/绿/蓝/黄四色方块,同一模型完成堆叠(上)与入碗(下)**
+**颜色泛化:红/绿/蓝/黄四色方块,同一模型完成堆叠(上)与入碗(下),每条演示标注其执行的指令**
 
-<img src="docs/assets/demo_stack_red.gif" width="23%">
-<img src="docs/assets/demo_stack_green.gif" width="23%">
-<img src="docs/assets/demo_stack_blue.gif" width="23%">
-<img src="docs/assets/demo_stack_yellow.gif" width="23%">
+| <img src="docs/assets/demo_stack_red.gif" width="95%"> | <img src="docs/assets/demo_stack_green.gif" width="95%"> | <img src="docs/assets/demo_stack_blue.gif" width="95%"> | <img src="docs/assets/demo_stack_yellow.gif" width="95%"> |
+|---|---|---|---|
+| Pick up the **red** cube and stack it on top of the **blue** cube. | Pick up the **green** cube and stack it on top of the **blue** cube. | Pick up the **blue** cube and stack it on top of the **green** cube. | Pick up the **yellow** cube and stack it on top of the **green** cube. |
 
-<img src="docs/assets/demo_bowl_red.gif" width="23%">
-<img src="docs/assets/demo_bowl_green.gif" width="23%">
-<img src="docs/assets/demo_bowl_blue.gif" width="23%">
-<img src="docs/assets/demo_bowl_yellow.gif" width="23%">
+| <img src="docs/assets/demo_bowl_red.gif" width="95%"> | <img src="docs/assets/demo_bowl_green.gif" width="95%"> | <img src="docs/assets/demo_bowl_blue.gif" width="95%"> | <img src="docs/assets/demo_bowl_yellow.gif" width="95%"> |
+|---|---|---|---|
+| Pick up the **red** cube and place it in the bowl. | Pick up the **green** cube and place it in the bowl. | Pick up the **blue** cube and place it in the bowl. | Pick up the **yellow** cube and place it in the bowl. |
 
 *四色堆叠与入碗成功集,第三视角。*
 
@@ -207,23 +205,17 @@ it on top of the {蓝} cube",堆叠 12 组合、入碗 4 色,两方块强制异�
 (超过单任务 DAGGER 96.7%)。检查点 `checkpoint/2task-colorinstr-dagger-final`,
 数据集 `data/so101-pickplace-2task-colorinstr-dagger`(1160 集)。
 
-**四色堆叠成功集**(第三视角,红/绿/蓝/黄各一条):
+**四色堆叠成功集**(第三视角,每条标注执行的指令):
 
-<p align="center">
-  <img src="docs/assets/demo_stack_red.gif" width="23%">
-  <img src="docs/assets/demo_stack_green.gif" width="23%">
-  <img src="docs/assets/demo_stack_blue.gif" width="23%">
-  <img src="docs/assets/demo_stack_yellow.gif" width="23%">
-</p>
+| <img src="docs/assets/demo_stack_red.gif" width="95%"> | <img src="docs/assets/demo_stack_green.gif" width="95%"> | <img src="docs/assets/demo_stack_blue.gif" width="95%"> | <img src="docs/assets/demo_stack_yellow.gif" width="95%"> |
+|---|---|---|---|
+| red on blue | green on blue | blue on green | yellow on green |
 
-**四色入碗成功集**(第三视角,红/绿/蓝/黄各一条,见页首 hero 区汇总):
+**四色入碗成功集**(第三视角,每条标注执行的指令,见页首 hero 区汇总):
 
-<p align="center">
-  <img src="docs/assets/demo_bowl_red.gif" width="23%">
-  <img src="docs/assets/demo_bowl_green.gif" width="23%">
-  <img src="docs/assets/demo_bowl_blue.gif" width="23%">
-  <img src="docs/assets/demo_bowl_yellow.gif" width="23%">
-</p>
+| <img src="docs/assets/demo_bowl_red.gif" width="95%"> | <img src="docs/assets/demo_bowl_green.gif" width="95%"> | <img src="docs/assets/demo_bowl_blue.gif" width="95%"> | <img src="docs/assets/demo_bowl_yellow.gif" width="95%"> |
+|---|---|---|---|
+| red cube | green cube | blue cube | yellow cube |
 
 <a id="sim-quick"></a>
 
