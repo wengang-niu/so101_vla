@@ -32,6 +32,7 @@ DEFAULT_DATASET = DATA_DIR / "so101-pickplace-sim"
 MAX_EPISODE_STEPS = 1200  # 24 s @ 50 Hz,脚本策略约 11 s
 SUCCESS_HOLD_STEPS = 50  # 连续成功 1 s 提前结束
 LIFTED_Z = {0: 0.04, 1: 0.03}  # lifted 判定高度:堆叠顶层方块中心 0.0375 m,阈值取 0.03
+ACT_ENSEMBLE_M = 0.01  # ACT 式推理的指数加权常数(越新块权重越高)
 
 
 def resolve_checkpoint(checkpoint: str) -> Path:
@@ -87,8 +88,10 @@ def to_policy_batch(obs: dict) -> dict:
     return batch
 
 
-def run_episode(env, policy, preprocessor, postprocessor, seed: int, record: bool):
-    """单条 rollout:预测 50 步(1 s)块逐块执行,成功保持 1 s 提前结束。返回 (frames, info)。"""
+def run_episode(env, policy, preprocessor, postprocessor, seed: int, record: bool, inference: str = "chunk"):
+    """单条 rollout。inference="chunk":预测 50 步块逐块执行(现状);
+    inference="act":ACT 式推理——每步重规划(RTC M=1)+ 指数加权 temporal ensembling。
+    成功保持 1 s 提前结束。返回 (frames, info)。"""
     env.rng = np.random.default_rng(seed)
     obs = env.reset()
     # 清空 action chunk 队列,避免上个 episode 的残留动作泄漏到本 episode
@@ -111,10 +114,24 @@ def run_episode(env, policy, preprocessor, postprocessor, seed: int, record: boo
                   "cube_color": env.cube_color, "base_color": env.base_color,
                   "error": None}
 
+    act_chunks: list[tuple[int, torch.Tensor]] = []  # ACT 式推理:(预测步 t_i, 块 (50,6))
+
     for step in range(MAX_EPISODE_STEPS):
         with torch.no_grad():
             batch = preprocessor({**to_policy_batch(obs), "task": env.task_text})
-            action = policy.select_action(batch)
+            if inference == "act":
+                # ACT 式:每步重新预测整块,与近 1 s 内各块的预测做指数加权平均
+                chunk = policy.predict_action_chunk(batch)
+                chunk = chunk.detach().cpu().float()
+                if chunk.dim() == 3:
+                    chunk = chunk[0]
+                act_chunks.append((step, chunk))
+                act_chunks = [(t, c) for t, c in act_chunks if step - t < chunk.shape[0]]
+                weights = torch.exp(-ACT_ENSEMBLE_M * torch.tensor([step - t for t, _ in act_chunks]))
+                weights = weights / weights.sum()
+                action = sum(w * c[step - t] for w, (t, c) in zip(weights, act_chunks))
+            else:
+                action = policy.select_action(batch)
             action = postprocessor(action)
         action_np = extract_action(action)
         if not np.isfinite(action_np).all():  # NaN 防护:保持当前位置,不把垃圾写进伺服
@@ -188,6 +205,8 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=60)
     parser.add_argument("--seed", type=int, default=20_000)
     parser.add_argument("--record-videos", type=int, default=5, help="录制前 N 条 rollout 视频")
+    parser.add_argument("--inference", type=str, default="chunk", choices=["chunk", "act"],
+                        help="推理方式:chunk=整块执行(现状);act=ACT 式(每步重规划+指数加权 temporal ensembling)")
     parser.add_argument("--task", type=str, default="pickplace", choices=["pickplace", "stack"],
                         help="评估任务:pickplace=入碗(0),stack=堆叠(1)")
     parser.add_argument("--tag", type=str, default=None, help="结果文件名后缀")
@@ -218,6 +237,8 @@ def main() -> None:
     video_dir.mkdir(exist_ok=True)
 
     tag = f"-{args.tag}" if args.tag else ""
+    if args.inference == "act":
+        tag = f"{tag}-act"
     out = RESULTS_DIR / f"rollout-{task_tag}{tag}.json"
     # 已有结果文件则从中恢复已完成的部分(训练中多次评估时便于追加)
     results: list[dict] = []
@@ -232,7 +253,8 @@ def main() -> None:
         record = i < args.record_videos
         try:
             frames, showcase_frames, info = run_episode(
-                env, policy, preprocessor, postprocessor, seed=args.seed + i, record=record
+                env, policy, preprocessor, postprocessor, seed=args.seed + i, record=record,
+                inference=args.inference,
             )
         except Exception as e:  # 单条失败不影响整轮评估
             import traceback
@@ -270,6 +292,7 @@ def main() -> None:
         )
     env.close()
 
+    n_success = sum(1 for r in results if r.get("success"))  # resume 跳过全部集数时也能正确统计
     rate = n_success / max(1, len(results))
     print(f"\n成功率 {n_success}/{len(results)} = {rate:.1%}  结果: {out}")
     # Wilson 95% 区间(与上游仓库口径一致)
