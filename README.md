@@ -233,9 +233,10 @@ cd source
 # 0. 数据(推理与训练均需,确定性可再生成;首次运行先执行第 2 步采集)
 #    第 1 步推理依赖 data/so101-pickplace-sim 提供 feature 元信息
 
-# 1. 推理演示(最终 DAGGER 策略,60 集评估 + 5 条录像)
+# 1. 推理演示(最终双任务策略:堆叠 90.0% / 入碗 98.3%,60 集评估 + 5 条录像)
 python -m smolvla_so101.rollout \
-  --checkpoint ../checkpoint/dagger-96pct-final \
+  --checkpoint ../checkpoint/2task-colorinstr-dagger-final \
+  --dataset ../data/so101-pickplace-2task-colorinstr-dagger \
   --episodes 60 --record-videos 5 --tag demo
 
 # 2. 数据采集(脚本策略演示 → LeRobot v3,~8 分钟)
@@ -494,7 +495,7 @@ so101_vla/
 ├── source/                    # 代码
 │   ├── model/smolvla/         #   SmolVLA 模型代码(从 lerobot 0.7.1 抽取的可读副本)
 │   └── smolvla_so101/         #   管线包:env / record / dagger / rollout + 训练配置
-├── checkpoint/                # 权重(实体目录:sft-65pct / dagger-96pct-final / 2task-final)
+├── checkpoint/                # 权重(实体目录:2task-colorinstr-dagger-final,最终交付)
 ├── mujoco/                    # MuJoCo 环境(servo-realistic 孪生代码 + 场景 XML/网格)
 ├── docs/                      # 参考文档 + 实验结果 + README 图片素材
 │   ├── setup.md              #   环境搭建与已知坑

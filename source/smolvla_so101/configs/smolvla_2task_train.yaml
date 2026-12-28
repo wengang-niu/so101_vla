@@ -1,5 +1,6 @@
 # SmolVLA 双任务(pick&place + 堆叠)续训配置(lerobot 0.7.1)
-# 起点:dagger-96pct-final(pick&place 终交付模型);数据集:新场景 pick 155 集 + 堆叠 ~300 集合并。
+# 起点:dagger-96pct-final(pick&place 终交付模型,该中间检查点已随仓库清理移除,此配置仅作历史记录);
+# 数据集:新场景 pick 155 集 + 堆叠 ~300 集合并。
 # 运行:cd source && CUDA_VISIBLE_DEVICES=1 lerobot-train --config_path=smolvla_so101/configs/smolvla_2task_train.yaml
 dataset:
   repo_id: so101-pickplace-2task

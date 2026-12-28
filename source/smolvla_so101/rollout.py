@@ -1,8 +1,9 @@
 """模型推理:加载训练好的 SmolVLA 检查点,在仿真环境中 rollout 并统计成功率。
 
 用法:
-    # 微调后的检查点(仓库 checkpoint/ 目录下的实体检查点)
-    python -m smolvla_so101.rollout --checkpoint ../checkpoint/dagger-96pct-final \\
+    # 微调后的检查点(仓库 checkpoint/ 目录下的实体检查点,最终交付)
+    python -m smolvla_so101.rollout --checkpoint ../checkpoint/2task-colorinstr-dagger-final \\
+        --dataset ../data/so101-pickplace-2task-colorinstr-dagger \\
         --episodes 60 --seed 20000 [--record-videos 5]
 
     # 双任务模型(堆叠 / 入碗,--task stack|pickplace,结果分别写入 rollout-{task}-*.json)
