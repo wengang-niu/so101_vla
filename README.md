@@ -231,7 +231,8 @@ cd source
 # 注意:data/ 已存在同名数据集时,采集/合并命令会报 FileExistsError,先删除或换 --name 再跑
 
 # 0. 数据(推理与训练均需,确定性可再生成;首次运行先执行第 2 步采集)
-#    第 1 步推理依赖 data/so101-pickplace-sim 提供 feature 元信息
+#    第 1 步推理依赖数据集提供 feature 元信息;仓库自带 16 集小样例 data/sample-so101-pickplace,
+#    仅作演示;正式评估请用完整数据集(磁盘保留,不进仓库)。
 
 # 1. 推理演示(最终双任务策略:堆叠 90.0% / 入碗 98.3%,60 集评估 + 5 条录像)
 python -m smolvla_so101.rollout \
@@ -504,6 +505,7 @@ so101_vla/
 │   ├── rl-experiments.md      #   RL 尝试归档(非主线)
 │   └── assets/                #   demo gif、学习曲线、关键帧
 ├── data/                      # LeRobot 数据集(可再生成:record.py / dagger.py)
+│   └── sample-so101-pickplace/#   随仓库分发的 16 集小样例(每任务每色 2 集,供演示/快速推理)
 └── plan.md                    # 原始任务计划
 ```
 

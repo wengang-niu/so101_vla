@@ -10,7 +10,8 @@ notes-private/
 /results/
 /runs/
 /wandb/
-/data/
+/data/*
+!/data/sample-so101-pickplace/
 /checkpoint/*
 !/checkpoint/README.md
 *.pt
