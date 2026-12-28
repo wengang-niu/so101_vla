@@ -176,7 +176,7 @@
 按顶块颜色分解(堆叠/入碗):绿 71%/90%、红 69%/92%、黄 67%/56%、蓝 47%/65%——
 蓝色最弱(蓝块与蓝碗同色)。两个反例结论:(1) 白色方块与浅色桌面无对比,堆叠仅 19%
 (已弃用白→绿);(2) 把碗零样本换成灰色后双任务同步 -13 点(模型过拟合蓝碗外观),
-故碗色保持蓝色。检查点 `checkpoint/2task-color-final`,数据集 `data/so101-pickplace-2task-color`(910 集)。
+故碗色保持蓝色。检查点 `checkpoint/2task-color-final`(中间结果,已随清理移除,可再生成),数据集 `data/so101-pickplace-2task-color`(910 集)。
 
 **颜色条件指令 + 视觉编码器 LoRA(最终交付)**:指令随颜色动态生成("pick the {红} cube and stack
 it on top of the {蓝} cube",堆叠 12 组合、入碗 4 色,两方块强制异色),成功判定按颜色严格匹配
@@ -189,8 +189,7 @@ it on top of the {蓝} cube",堆叠 12 组合、入碗 4 色,两方块强制异�
 | 入碗 | 71.7% (43/60) | **83.3% (50/60)** | 83.3% |
 
 随机布局 + 四色这个更难的任务在 LoRA 视觉适配后**反超固定布局基线**;按颜色分解(堆叠):
-蓝 78%、黄 86%、绿 85%、红 67%——蓝色天花板同步打破。检查点 `checkpoint/2task-colorinstr-lora-final`
-(训练产物为 PEFT 适配器,归档时已合并为全量权重),数据集 `data/so101-pickplace-2task-colorinstr`(660 集)。训练起点
+蓝 78%、黄 86%、绿 85%、红 67%——蓝色天花板同步打破。检查点 `checkpoint/2task-colorinstr-lora-final`(中间结果,已随清理移除,可再生成),数据集 `data/so101-pickplace-2task-colorinstr`(660 集)。训练起点
 `lerobot/smolvla_base`,40k 步,batch 16(视觉反向传播激活受限)。
 
 **DAGGER 轮(最终交付)**:LoRA 模型 on-policy 采 500 集(堆叠 300 + 入碗 200)专家 IK 重标注
@@ -204,6 +203,10 @@ it on top of the {蓝} cube",堆叠 12 组合、入碗 4 色,两方块强制异�
 两任务 lifted 均 60/60(100%),"放偏最后一厘米"被根治;堆叠追平论文真机水平,入碗创项目新高
 (超过单任务 DAGGER 96.7%)。检查点 `checkpoint/2task-colorinstr-dagger-final`,
 数据集 `data/so101-pickplace-2task-colorinstr-dagger`(1160 集)。
+
+**后续探索**(负结果与候选路线,详见 [docs/experiments.md](docs/experiments.md)):ACT 式推理
+(精度↑成功率持平、慢 9 倍,弃)、专家闭环控制(全程闭环均劣于开环,弃)、候选清单(多噪声采样、
+失败上采样、HG-DAgger 门控、分辨率提升、SL·A 式空间对齐、π1 式辅助头等)。
 
 **四色堆叠成功集**(第三视角,每条标注执行的指令):
 
